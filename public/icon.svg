@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="OneTruck">
+  <rect width="512" height="512" rx="96" fill="#10161b"/>
+  <path d="M0 352h512v40H0z" fill="#ff6a13" opacity="0.9"/>
+  <g fill="#ff6a13">
+    <path d="M0 392h64v40H0zm96 0h64v40H96zm192 0h64v40h-64zm96 0h64v40h-64z" opacity="0.55"/>
+  </g>
+  <text x="256" y="300" text-anchor="middle" font-family="Arial Black, Arial, sans-serif" font-size="210" font-weight="900" fill="#f5f2ea">1T</text>
+</svg>
