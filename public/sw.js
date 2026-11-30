@@ -1,5 +1,5 @@
 /* OneTruck offline shell. Cache the build, serve it when the signal drops. */
-const CACHE = 'onetruck-v1'
+const CACHE = 'onetruck-v2'
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
@@ -20,6 +20,9 @@ self.addEventListener('activate', (event) => {
 self.addEventListener('fetch', (event) => {
   const request = event.request
   if (request.method !== 'GET' || new URL(request.url).origin !== self.location.origin) return
+
+  // API traffic is never cached: it is live tenant data and auth state.
+  if (new URL(request.url).pathname.startsWith('/api')) return
 
   if (request.mode === 'navigate') {
     event.respondWith(
