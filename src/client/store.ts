@@ -57,6 +57,23 @@ const freshUI = (): UIState => ({
 
 const SYNC_COLLECTIONS = ['customers', 'jobs', 'estimates', 'invoices', 'catalog', 'forms', 'submissions', 'roles'] as const
 
+/**
+ * The API's save/del actions take a SINGULAR kind (customer, job, estimate,
+ * invoice, form, submission, role, catalog) while the state collections are
+ * plural. Sending a collection key straight through gets "Unknown kind."
+ * from the API and the record is never saved — so map here.
+ */
+const API_KIND: Record<(typeof SYNC_COLLECTIONS)[number], string> = {
+  customers: 'customer',
+  jobs: 'job',
+  estimates: 'estimate',
+  invoices: 'invoice',
+  catalog: 'catalog',
+  forms: 'form',
+  submissions: 'submission',
+  roles: 'role',
+}
+
 class Store {
   state: State
   mode: AppMode = 'demo'
@@ -235,11 +252,12 @@ class Store {
         for (const [id, rec] of afterMap) {
           const prev = beforeMap.get(id)
           if (!prev || JSON.stringify(prev) !== JSON.stringify(rec)) {
-            await api('save', { kind: key, body: toApiSave(key, rec) })
+            const apiKind = API_KIND[key]
+            await api('save', { kind: apiKind, body: toApiSave(apiKind, rec) })
           }
         }
         for (const id of beforeMap.keys()) {
-          if (!afterMap.has(id)) await api('del', { kind: key, id })
+          if (!afterMap.has(id)) await api('del', { kind: API_KIND[key], id })
         }
       }
       const beforeUsers = new Map(before.users.map((u) => [u.id, u]))
