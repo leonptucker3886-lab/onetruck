@@ -137,12 +137,19 @@ export function appView(): HTMLElement {
             h('div', null, h('b', null, 'Customer portal'), h('span', null, store.state.customers.find((c) => c.id === store.state.portalCustomerId)?.name ?? 'Preview')),
           )
         : null,
-      h(
-        'div',
-        { class: 'rail-demo' },
-        h('span', { class: 'dot' }),
-        h('span', null, 'Demo · saved in this browser'),
-      ),
+      store.isLive
+        ? h(
+            'div',
+            { class: 'rail-demo' },
+            h('span', { class: 'dot' }),
+            h('span', null, `Live · ${String(store.meta?.business?.name ?? 'OneTruck')}`),
+          )
+        : h(
+            'div',
+            { class: 'rail-demo' },
+            h('span', { class: 'dot' }),
+            h('span', null, 'Demo · saved in this browser'),
+          ),
       h('a', { class: 'rail-site', href: '#/' }, 'Back to launch page', icon('arrow', 14)),
     ),
   )
@@ -185,7 +192,28 @@ export function appView(): HTMLElement {
       'div',
       { class: 'topbar-right' },
       h('span', { class: `net-dot ${navigator.onLine ? 'on' : 'off'}` }, h('i', null), navigator.onLine ? 'Online' : 'Offline'),
-      h('label', { class: 'role-pick' }, h('span', { class: 'field-label' }, 'Signed in as'), roleSelect),
+      store.isLive
+        ? h(
+            'span',
+            { class: 'role-pick' },
+            h('span', { class: 'field-label' }, 'Signed in as'),
+            h('b', null, `${store.me.name} · ${store.myRole.name}`),
+          )
+        : h('label', { class: 'role-pick' }, h('span', { class: 'field-label' }, 'Signed in as'), roleSelect),
+      store.isLive
+        ? h(
+            'button',
+            {
+              class: 'btn btn-ghost btn-sm',
+              type: 'button',
+              onclick: async () => {
+                await store.exitLive()
+                location.hash = '#/'
+              },
+            },
+            'Sign out',
+          )
+        : null,
       h('button', {
         class: 'avatar-btn',
         type: 'button',

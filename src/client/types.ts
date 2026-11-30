@@ -71,6 +71,7 @@ export interface Customer {
   tags: string[]
   notes: string
   createdAt: string
+  portalToken?: string
 }
 
 export type JobStatus = 'unscheduled' | 'scheduled' | 'in_progress' | 'complete' | 'invoiced'
@@ -221,4 +222,32 @@ export interface State {
   settings: Settings
   currentUserId: string
   portalCustomerId: string | null
+  requests: LLRequest[]
+  reports: LLReport[]
+  templates: LLTemplate[]
+}
+
+/** Live-only data from the Ledgerline backend, stored as received. */
+export interface LLRequest {
+  id: string
+  customerId: string
+  estimateId?: string
+  status: string
+  createdAt?: number
+}
+
+export interface LLReport {
+  id: string
+  customerId: string
+  jobId?: string
+  templateId?: string
+  title: string
+  date?: string
+  summary?: { pass: number; attention: number; fail: number }
+}
+
+export interface LLTemplate {
+  id: string
+  name: string
+  questions: unknown[]
 }
