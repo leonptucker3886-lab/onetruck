@@ -1,3 +1,4 @@
+import { apiRaw } from '../api.ts'
 import { store } from '../store.ts'
 import type { PaymentMethod } from '../types.ts'
 import { badge, field, h, icon, pageHead, textInput, toast } from '../ui.ts'
@@ -65,6 +66,22 @@ export function settingsView(): HTMLElement {
     reader.readAsText(file)
   })
 
+  const billing = (store.meta?.billing ?? {}) as Record<string, unknown>
+  const billingPlan = String(billing.plan ?? 'free')
+  const billingStatus = String(billing.status ?? 'free')
+  const billingTrial = (billing.trial ?? null) as { endsAt?: number; active?: boolean } | null
+  const billingUsage = (store.meta?.usage ?? null) as { customers?: number; docsThisMonth?: number } | null
+
+  const openBillingUrl = async (action: string, body?: Record<string, unknown>): Promise<void> => {
+    try {
+      const res = await apiRaw<{ url?: string }>(action, body ? { body } : {})
+      if (res.url) window.open(res.url, '_blank')
+      else toast('No billing page was returned.', 'warn')
+    } catch (e) {
+      toast(e instanceof Error ? e.message : 'Billing is not available right now.', 'warn')
+    }
+  }
+
   return h(
     'div',
     { class: 'view-stack' },
@@ -87,10 +104,54 @@ export function settingsView(): HTMLElement {
         ),
         h('button', { class: 'btn btn-primary', type: 'button', onclick: saveProfile }, 'Save profile'),
       ),
+      store.isLive
+        ? h(
+            'section',
+            { class: 'panel' },
+            h(
+              'div',
+              { class: 'panel-head' },
+              h('h2', null, 'Billing'),
+              badge(billingPlan === 'best' ? 'Ledgerline · $39/mo or $390/yr' : billingPlan === 'free' ? 'Free plan' : billingPlan, 'neutral'),
+            ),
+            h('p', { class: 'muted small' }, billingStatus === 'active' ? 'Your subscription is active.' : billingStatus === 'free' ? 'You are on the free plan.' : `Status: ${billingStatus}`),
+            billingTrial?.active && billingTrial.endsAt
+              ? h('p', { class: 'muted small' }, `Trial ends ${new Date(billingTrial.endsAt).toLocaleDateString()}.`)
+              : null,
+            billingUsage
+              ? h('p', { class: 'muted small' }, `${billingUsage.customers ?? 0} customers · ${billingUsage.docsThisMonth ?? 0} documents this month.`)
+              : null,
+            h(
+              'div',
+              { class: 'button-stack' },
+              billingStatus === 'active'
+                ? h(
+                    'button',
+                    { class: 'btn btn-primary', type: 'button', onclick: () => void openBillingUrl('billing-portal') },
+                    'Manage billing',
+                  )
+                : h(
+                    'button',
+                    { class: 'btn btn-primary', type: 'button', onclick: () => void openBillingUrl('subscribe', { period: 'month' }) },
+                    'Subscribe — $39/mo',
+                  ),
+            ),
+            h('p', { class: 'fine' }, 'Billing runs through Stripe. Renewal dates and invoices live in the Stripe billing portal.'),
+          )
+        : null,
       h(
         'section',
         { class: 'panel' },
         h('div', { class: 'panel-head' }, h('h2', null, 'Payment gate'), h('span', { class: 'muted small' }, 'Turn on what the shop accepts')),
+        store.isLive
+          ? h(
+              'p',
+              { class: 'fine' },
+              store.meta?.stripeConfigured
+                ? 'Stripe connected — card payments go through Stripe.'
+                : 'Stripe is not connected on the server yet — card payments are off.',
+            )
+          : null,
         ...gates.map((gate) =>
           h(
             'label',
@@ -197,25 +258,27 @@ export function settingsView(): HTMLElement {
           h('p', { class: 'fine' }, 'On Android or iOS, this uses the browser’s install prompt. A signed .apk package is the next milestone; this is the same app.'),
         ),
       ),
-      h(
-        'section',
-        { class: 'panel danger-zone' },
-        h('div', { class: 'panel-head' }, h('h2', null, 'Demo data'), badge('Local only', 'warn')),
-        h('p', { class: 'muted small' }, 'This demo stores everything in this browser. Resetting puts the sample chimney shop back the way it started.'),
-        h(
-          'button',
-          {
-            class: 'btn btn-ghost',
-            type: 'button',
-            onclick: () => {
-              store.reset()
-              toast('Demo reset to the sample shop', 'warn')
-            },
-          },
-          icon('trash', 16),
-          'Reset demo data',
-        ),
-      ),
+      store.isLive
+        ? null
+        : h(
+            'section',
+            { class: 'panel danger-zone' },
+            h('div', { class: 'panel-head' }, h('h2', null, 'Demo data'), badge('Local only', 'warn')),
+            h('p', { class: 'muted small' }, 'This demo stores everything in this browser. Resetting puts the sample chimney shop back the way it started.'),
+            h(
+              'button',
+              {
+                class: 'btn btn-ghost',
+                type: 'button',
+                onclick: () => {
+                  store.reset()
+                  toast('Demo reset to the sample shop', 'warn')
+                },
+              },
+              icon('trash', 16),
+              'Reset demo data',
+            ),
+          ),
     ),
   )
 }

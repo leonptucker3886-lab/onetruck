@@ -373,7 +373,9 @@ export function marketingView(): HTMLElement {
         h('a', { href: '#roles' }, 'Roles'),
         h('a', { href: '#compare' }, 'Why us'),
         h('a', { href: '#get' }, 'Get the app'),
-        h('a', { class: 'btn btn-primary btn-sm', href: '#/demo' }, 'Open the demo'),
+        h('a', { class: 'btn btn-ghost btn-sm', href: '#/login' }, 'Sign in'),
+        h('a', { class: 'btn btn-ghost btn-sm', href: '#/demo' }, 'Open the demo'),
+        h('a', { class: 'btn btn-primary btn-sm', href: '#/signup' }, 'Get started free'),
       ),
     ),
     h(
@@ -396,7 +398,8 @@ export function marketingView(): HTMLElement {
           h(
             'div',
             { class: 'hero-actions' },
-            h('a', { class: 'btn btn-primary btn-lg', href: '#/demo' }, 'Open the live demo', icon('arrow', 18)),
+            h('a', { class: 'btn btn-primary btn-lg', href: '#/signup' }, 'Get started free', icon('arrow', 18)),
+            h('a', { class: 'btn btn-outline btn-lg', href: '#/demo' }, 'Open the live demo'),
             h('a', { class: 'btn btn-outline btn-lg', href: '#get' }, 'Install on your phone', icon('download', 18)),
           ),
           h(

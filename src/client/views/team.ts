@@ -110,6 +110,7 @@ export function openUserForm(): void {
   const name = textInput('', 'First last')
   const phone = textInput('', '(518) 555-0000', 'tel')
   const email = textInput('', 'name@example.com', 'email')
+  const pw = textInput('', 'At least 6 characters', 'password')
   const role = selectInput(store.state.roles.map((r) => r.name), 'Technician')
   const isTech = h('input', { type: 'checkbox' })
   let closeModal = (): void => {}
@@ -124,6 +125,16 @@ export function openUserForm(): void {
           toast('Name the person', 'warn')
           return
         }
+        if (store.isLive) {
+          if (!email.value.trim() || !email.value.includes('@')) {
+            toast('A team member needs an email to sign in with.', 'warn')
+            return
+          }
+          if (pw.value.length < 6) {
+            toast('Set a password of at least 6 characters.', 'warn')
+            return
+          }
+        }
         const pickedRole = store.state.roles.find((r) => r.name === role.value)
         const user: User = {
           id: uid('user'),
@@ -134,10 +145,15 @@ export function openUserForm(): void {
           color: ['#ff6a13', '#3d8fb0', '#8a6bbf', '#c9a227', '#4f9d69', '#d2553f'][Math.floor(Math.random() * 6)]!,
           tech: isTech.checked,
         }
-        store.update((s) => {
-          s.users.push(user)
-        })
-        toast(`${user.name} can sign in now`)
+        if (store.isLive) {
+          store.addTeamMember(user, pw.value)
+          toast(`${user.name} can sign in with the password you set`)
+        } else {
+          store.update((s) => {
+            s.users.push(user)
+          })
+          toast(`${user.name} can sign in now`)
+        }
         closeModal()
       },
     },
@@ -152,6 +168,7 @@ export function openUserForm(): void {
       field('Name', name),
       field('Phone', phone),
       field('Email', email),
+      store.isLive ? field('Password', pw, 'They sign in with this password.') : null,
       field('Role', role),
       h('label', { class: 'check-row' }, isTech, h('span', null, 'Goes out on jobs (shows in the crew picker)')),
     ),
@@ -172,39 +189,41 @@ export function teamView(): HTMLElement {
       canManage ? h('button', { class: 'btn btn-ghost', type: 'button', onclick: openUserForm }, icon('plus', 16), 'Add seat') : null,
       canRoles ? h('button', { class: 'btn btn-primary', type: 'button', onclick: () => openRoleForm() }, icon('shield', 16), 'New role') : null,
     ]),
-    h(
-      'section',
-      { class: 'panel seat-switcher' },
-      h(
-        'div',
-        null,
-        h('span', { class: 'field-label' }, 'Demo seat switcher'),
-        h('h2', null, `Signed in as ${store.me.name}`),
-        h('p', { class: 'muted small' }, `${store.myRole.name} · ${store.myRole.permissions.length} permissions. Change the seat and the whole app re-opens for that role.`),
-      ),
-      h(
-        'div',
-        { class: 'seat-list' },
-        ...s.users.map((u) =>
+    store.isLive
+      ? null
+      : h(
+          'section',
+          { class: 'panel seat-switcher' },
           h(
-            'button',
-            {
-              class: `seat${u.id === s.currentUserId ? ' is-on' : ''}`,
-              type: 'button',
-              onclick: () => {
-                store.update((st) => {
-                  st.currentUserId = u.id
-                })
-                store.setUI({ section: 'dashboard', customerId: null, estimateId: null, invoiceId: null })
-                toast(`Now viewing as ${u.name}`)
-              },
-            },
-            avatar(u.name, u.color, 28),
-            h('span', null, h('b', null, u.name), h('small', null, store.roleOf(u).name)),
+            'div',
+            null,
+            h('span', { class: 'field-label' }, 'Demo seat switcher'),
+            h('h2', null, `Signed in as ${store.me.name}`),
+            h('p', { class: 'muted small' }, `${store.myRole.name} · ${store.myRole.permissions.length} permissions. Change the seat and the whole app re-opens for that role.`),
+          ),
+          h(
+            'div',
+            { class: 'seat-list' },
+            ...s.users.map((u) =>
+              h(
+                'button',
+                {
+                  class: `seat${u.id === s.currentUserId ? ' is-on' : ''}`,
+                  type: 'button',
+                  onclick: () => {
+                    store.update((st) => {
+                      st.currentUserId = u.id
+                    })
+                    store.setUI({ section: 'dashboard', customerId: null, estimateId: null, invoiceId: null })
+                    toast(`Now viewing as ${u.name}`)
+                  },
+                },
+                avatar(u.name, u.color, 28),
+                h('span', null, h('b', null, u.name), h('small', null, store.roleOf(u).name)),
+              ),
+            ),
           ),
         ),
-      ),
-    ),
     h(
       'section',
       { class: 'panel' },
