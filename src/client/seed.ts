@@ -60,7 +60,7 @@ const TECH = [
   'view.catalog',
 ] as Role['permissions']
 
-const seedRoles = (): Role[] => [
+export const seedRoles = (): Role[] => [
   { id: 'owner', name: 'Owner', permissions: ALL, builtin: true, blurb: 'Full access. Sets custom roles and permissions.' },
   {
     id: 'office',
@@ -367,6 +367,9 @@ export function createInitialState(): State {
     },
     currentUserId: 'u_marcus',
     portalCustomerId: 'c8',
+    requests: [],
+    reports: [],
+    templates: [],
   }
 }
 

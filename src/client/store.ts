@@ -1,7 +1,21 @@
+import { api, apiLogout, apiRaw, apiState } from './api.ts'
+import {
+  fromApiState,
+  mapRole,
+  toApiSave,
+  unmapRole,
+  type ApiState,
+  type LiveMeta,
+  type TeamUser,
+} from './live.ts'
 import { createInitialState } from './seed.ts'
 import type { Permission, Role, State, User } from './types.ts'
+import { toast } from './ui.ts'
+
+export type AppMode = 'demo' | 'live'
 
 const KEY = 'onetruck.demo.v3'
+const LIVE_USER_KEY = 'll-user-id'
 
 export type Section =
   | 'dashboard'
@@ -41,11 +55,17 @@ const freshUI = (): UIState => ({
   portalTab: 'overview',
 })
 
+const SYNC_COLLECTIONS = ['customers', 'jobs', 'estimates', 'invoices', 'catalog', 'forms', 'submissions', 'roles'] as const
+
 class Store {
   state: State
+  mode: AppMode = 'demo'
+  meta: LiveMeta | null = null
+  liveUserId: string | null = null
   ui: UIState = freshUI()
   private listeners = new Set<() => void>()
   private saveTimer: number | undefined
+  private pendingTeamPasswords = new Map<string, string>()
 
   constructor() {
     this.state = this.load()
@@ -56,7 +76,13 @@ class Store {
       const raw = localStorage.getItem(KEY)
       if (raw) {
         const parsed = JSON.parse(raw) as State
-        if (parsed && parsed.version === 1 && Array.isArray(parsed.customers)) return parsed
+        if (parsed && parsed.version === 1 && Array.isArray(parsed.customers)) {
+          // States saved before the live arrays existed lack them; fill defensively.
+          parsed.requests = Array.isArray(parsed.requests) ? parsed.requests : []
+          parsed.reports = Array.isArray(parsed.reports) ? parsed.reports : []
+          parsed.templates = Array.isArray(parsed.templates) ? parsed.templates : []
+          return parsed
+        }
       }
     } catch {
       /* corrupted storage falls back to a fresh demo */
@@ -64,22 +90,37 @@ class Store {
     return createInitialState()
   }
 
-  subscribe(fn: () => void): () => void {
-    this.listeners.add(fn)
-    return () => this.listeners.delete(fn)
+  get isLive(): boolean {
+    return this.mode === 'live'
   }
 
-  /** Mutate the state, persist it, and re-render. */
+  subscribe(fn: () => void): () => void {
+    this.listeners.add(fn)
+    return () => {
+      this.listeners.delete(fn)
+    }
+  }
+
+  /**
+   * Mutate the state and re-render. The state is cloned first so the live
+   * sync can diff the pre-edit snapshot; in demo mode the clone is persisted
+   * to localStorage instead.
+   */
   update(mutator: (s: State) => void): void {
-    mutator(this.state)
-    this.persist()
+    const before = this.state
+    const next = structuredClone(this.state)
+    mutator(next)
+    this.state = next
+    if (this.mode === 'demo') this.persist()
+    else void this.syncDiff(before, next)
     this.emit()
   }
 
   setUI(patch: Partial<UIState>): void {
     if (patch.section && patch.section !== this.ui.section) {
       try {
-        history.replaceState(null, '', `#/demo/${patch.section}`)
+        const base = this.mode === 'live' ? '#/app' : '#/demo'
+        history.replaceState(null, '', `${base}/${patch.section}`)
       } catch {
         /* history is unavailable in some embedded webviews */
       }
@@ -103,11 +144,127 @@ class Store {
     }, 120)
   }
 
+  /** Live mode: load the tenant's state + team, map it into OT shape. */
+  async enterLive(loginUser: { id: string } | null = null): Promise<void> {
+    const apiStateData = await apiState<ApiState>()
+    const team = await apiRaw<{ users: TeamUser[] }>('team-list')
+    this.state = fromApiState(apiStateData, team.users, apiStateData.roles ?? [])
+    this.meta = {
+      business: (apiStateData.business ?? {}) as Record<string, unknown>,
+      billing: (apiStateData.billing ?? {}) as Record<string, unknown>,
+      role: String(apiStateData.role ?? 'owner'),
+      usage: apiStateData.usage,
+      limits: apiStateData.limits,
+      mail: !!apiStateData.mail,
+      stripeConfigured: !!apiStateData.stripe?.configured,
+    }
+    if (loginUser?.id) {
+      try {
+        localStorage.setItem(LIVE_USER_KEY, loginUser.id)
+      } catch {
+        /* storage unavailable */
+      }
+      this.liveUserId = loginUser.id
+    } else {
+      let stored: string | null = null
+      try {
+        stored = localStorage.getItem(LIVE_USER_KEY)
+      } catch {
+        /* storage unavailable */
+      }
+      const matched = team.users.find((u) => mapRole(String(u.role ?? '')) === mapRole(this.meta!.role))
+      this.liveUserId = stored ?? matched?.id ?? null
+    }
+    this.state.currentUserId = this.liveUserId ?? 'owner'
+    this.mode = 'live'
+    this.emit()
+  }
+
+  /** Sign out of live mode and return to the demo. */
+  async exitLive(): Promise<void> {
+    try {
+      await apiLogout()
+    } catch {
+      /* already signed out */
+    }
+    try {
+      localStorage.removeItem(LIVE_USER_KEY)
+    } catch {
+      /* storage unavailable */
+    }
+    this.liveUserId = null
+    this.meta = null
+    this.pendingTeamPasswords.clear()
+    this.mode = 'demo'
+    this.state = this.load()
+    this.emit()
+  }
+
+  /**
+   * Add a team member in live mode. The password is held only until the sync
+   * sends it to team-add; it is never written into state or localStorage.
+   */
+  addTeamMember(user: User, password: string): void {
+    this.pendingTeamPasswords.set(user.id, password)
+    this.update((s) => {
+      s.users.push(user)
+    })
+  }
+
   reset(): void {
+    if (this.mode === 'live') {
+      toast('Reset is only available in the demo.', 'warn')
+      return
+    }
     this.state = createInitialState()
     this.ui = freshUI()
     localStorage.removeItem(KEY)
     this.emit()
+  }
+
+  /**
+   * Diff `before` vs `after` and push the changes to the Ledgerline API.
+   * Network failures are queued by api() itself, so state stands; any other
+   * failure restores the pre-edit state and toasts.
+   */
+  private async syncDiff(before: State, after: State): Promise<void> {
+    try {
+      for (const key of SYNC_COLLECTIONS) {
+        const beforeMap = new Map(before[key].map((r) => [r.id, r]))
+        const afterMap = new Map(after[key].map((r) => [r.id, r]))
+        for (const [id, rec] of afterMap) {
+          const prev = beforeMap.get(id)
+          if (!prev || JSON.stringify(prev) !== JSON.stringify(rec)) {
+            await api('save', { kind: key, body: toApiSave(key, rec) })
+          }
+        }
+        for (const id of beforeMap.keys()) {
+          if (!afterMap.has(id)) await api('del', { kind: key, id })
+        }
+      }
+      const beforeUsers = new Map(before.users.map((u) => [u.id, u]))
+      const afterUsers = new Map(after.users.map((u) => [u.id, u]))
+      for (const [id, u] of afterUsers) {
+        if (!beforeUsers.has(id)) {
+          const pw = this.pendingTeamPasswords.get(id)
+          if (!pw) throw new Error('Cannot create ' + u.name + ' on the server: no password was given.')
+          await apiRaw('team-add', { body: { name: u.name, email: u.email, role: unmapRole(u.roleId), password: pw } })
+          this.pendingTeamPasswords.delete(id)
+        }
+      }
+      for (const id of beforeUsers.keys()) {
+        if (!afterUsers.has(id)) await apiRaw('team-remove', { body: { userId: id } })
+      }
+      const b = before.settings
+      const a = after.settings
+      if (b.companyName !== a.companyName || b.phone !== a.phone || b.email !== a.email || b.taxPct !== a.taxPct) {
+        await api('savesettings', { body: toApiSave('settings', a) })
+      }
+    } catch (e) {
+      this.state = before
+      this.emit()
+      toast(e instanceof Error ? e.message : 'Could not save that change.', 'warn')
+    }
   }
 
   get me(): User {

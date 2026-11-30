@@ -2,8 +2,10 @@ import '@fontsource-variable/space-grotesk/index.css'
 import '@fontsource-variable/inter/index.css'
 import './style.css'
 import { store, type Section } from './store.ts'
+import { llInit } from './api.ts'
 import { appView } from './app.ts'
 import { marketingView } from './views/marketing.ts'
+import { authView, type AuthMode } from './views/auth.ts'
 import { toast } from './ui.ts'
 
 const SECTIONS: Section[] = [
@@ -20,29 +22,59 @@ const SECTIONS: Section[] = [
 ]
 
 interface Route {
-  mode: 'site' | 'demo'
+  mode: 'site' | 'demo' | 'app' | 'auth'
   section: Section
+  authMode?: AuthMode
 }
 
 function parseRoute(): Route {
+  // The server's emailed reset link lands on /login?reset=1&t=... — route it
+  // to the reset form even without a hash.
+  const qs = new URLSearchParams(location.search)
+  if (qs.get('reset') === '1' && qs.get('t')) return { mode: 'auth', section: 'dashboard', authMode: 'reset' }
+
   const hash = window.location.hash.replace(/^#\/?/, '')
-  if (!hash.startsWith('demo')) return { mode: 'site', section: 'dashboard' }
-  const [, raw] = hash.split('/')
-  const section = (SECTIONS as string[]).includes(raw ?? '') ? (raw as Section) : 'dashboard'
-  return { mode: 'demo', section }
+  const [first, raw] = hash.split('/')
+  if (first === 'login') return { mode: 'auth', section: 'dashboard', authMode: 'login' }
+  if (first === 'signup') return { mode: 'auth', section: 'dashboard', authMode: 'signup' }
+  if (first === 'forgot') return { mode: 'auth', section: 'dashboard', authMode: 'forgot' }
+  if (first === 'reset') return { mode: 'auth', section: 'dashboard', authMode: 'reset' }
+  if (first === 'app' || first === 'demo') {
+    const section = (SECTIONS as string[]).includes(raw ?? '') ? (raw as Section) : 'dashboard'
+    return { mode: first, section }
+  }
+  return { mode: 'site', section: 'dashboard' }
 }
 
 const root = document.getElementById('app')
 if (!root) throw new Error('Missing #app root')
 
-let lastMode: 'site' | 'demo' | null = null
+let lastMode: 'site' | 'demo' | 'app' | 'auth' | null = null
 let lastSection: Section | null = null
 
-function render(force = false): void {
+async function render(force = false): Promise<void> {
   const route = parseRoute()
   if (!force && lastMode === 'site' && route.mode === 'site') return
 
-  if (route.mode === 'demo') {
+  if (route.mode === 'auth') {
+    root!.replaceChildren(authView(route.authMode ?? 'login'))
+    document.body.classList.remove('in-app')
+    document.body.classList.remove('rail-open')
+    lastMode = 'auth'
+    lastSection = null
+    return
+  }
+
+  if (route.mode === 'app' && store.mode !== 'live') {
+    try {
+      await store.enterLive()
+    } catch {
+      location.hash = '#/login'
+      return
+    }
+  }
+
+  if (route.mode === 'demo' || route.mode === 'app') {
     if (route.section !== store.ui.section) {
       store.ui.section = route.section
       store.ui.search = ''
@@ -51,7 +83,7 @@ function render(force = false): void {
       store.ui.estimateId = null
       store.ui.invoiceId = null
     }
-    if (!force && lastMode === 'demo' && lastSection === route.section) return
+    if (!force && lastMode === route.mode && lastSection === route.section) return
     root!.replaceChildren(appView())
     document.body.classList.add('in-app')
     if (lastSection !== route.section) {
@@ -67,8 +99,8 @@ function render(force = false): void {
   lastSection = route.section
 }
 
-window.addEventListener('hashchange', () => render())
-store.subscribe(() => render(true))
+window.addEventListener('hashchange', () => void render())
+store.subscribe(() => void render(true))
 
 /* Install prompt: the launch page button and Settings both call this. */
 interface InstallEvent extends Event {
@@ -101,4 +133,6 @@ if ('serviceWorker' in navigator && import.meta.env.PROD) {
   })
 }
 
-render(true)
+llInit()
+
+void render(true)
