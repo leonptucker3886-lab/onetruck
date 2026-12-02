@@ -1,4 +1,5 @@
 import { store } from '../store.ts'
+import { api } from '../api.ts'
 import { invoiceBalance, paidTotal, total, uid } from '../seed.ts'
 import type { Customer, Job } from '../types.ts'
 import {
@@ -246,6 +247,34 @@ function customerDetail(customer: Customer): HTMLElement {
               icon('portal', 14),
               'Portal',
             )
+          : null,
+        store.can('view.portal') && customer.email
+          ? h('button', {
+              class: 'btn btn-ghost btn-sm',
+              type: 'button',
+              onclick: async () => {
+                try {
+                  await api('send-portal', { body: { customerId: customer.id } })
+                  toast('Portal link emailed')
+                } catch (err) {
+                  toast(err instanceof Error ? err.message : 'Could not email the portal link.', 'warn')
+                }
+              },
+            }, icon('mail', 14), 'Email portal link')
+          : null,
+        store.can('edit.customers') && customer.email
+          ? h('button', {
+              class: 'btn btn-ghost btn-sm',
+              type: 'button',
+              onclick: async () => {
+                try {
+                  const r = await api<{ via?: string[] }>('send-review', { body: { customerId: customer.id } })
+                  toast('Review request sent via ' + (r.via || ['email']).join(' and '))
+                } catch (err) {
+                  toast(err instanceof Error ? err.message : 'Could not send the review request.', 'warn')
+                }
+              },
+            }, icon('mail', 14), 'Request review')
           : null,
         store.can('edit.customers')
           ? h('button', { class: 'icon-btn', type: 'button', 'aria-label': 'Edit customer', onclick: () => openCustomerForm(customer) }, icon('edit', 16))
