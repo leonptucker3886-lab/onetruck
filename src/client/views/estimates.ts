@@ -1,4 +1,5 @@
 import { store } from '../store.ts'
+import { api } from '../api.ts'
 import { total, uid } from '../seed.ts'
 import type { Estimate, ItemKind, Line } from '../types.ts'
 import {
@@ -103,6 +104,21 @@ function estimateEditor(est: Estimate): HTMLElement {
             toast('Sent to the customer portal')
           },
         }, icon('arrow', 15), 'Send to portal')
+      : null,
+    canEdit && (est.status === 'draft' || est.status === 'sent') && customer?.email
+      ? h('button', {
+          class: 'btn btn-ghost btn-sm',
+          type: 'button',
+          onclick: async () => {
+            try {
+              await api('send-estimate', { body: { estimateId: est.id } })
+              mutate((e) => { e.status = 'sent' })
+              toast('Estimate emailed')
+            } catch (err) {
+              toast(err instanceof Error ? err.message : 'Could not email the estimate.', 'warn')
+            }
+          },
+        }, icon('mail', 15), 'Email to customer')
       : null,
     canEdit && est.status === 'sent'
       ? h('button', { class: 'btn btn-ghost btn-sm', type: 'button', onclick: () => { mutate((e) => { e.status = 'approved' }); toast('Marked approved — nice') } }, icon('check', 15), 'Mark approved')
