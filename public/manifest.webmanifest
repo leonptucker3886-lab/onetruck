@@ -1,14 +1,17 @@
 {
-  "name": "OneTruck — Field Management",
+  "name": "OneTruck \u2014 Field Management",
   "short_name": "OneTruck",
   "description": "Estimates, invoices, scheduling, forms and a customer portal for one- and two-truck trade shops.",
-  "start_url": "/#/demo",
+  "start_url": "/#/app/dashboard",
   "scope": "/",
   "display": "standalone",
   "orientation": "portrait",
   "background_color": "#10161b",
   "theme_color": "#10161b",
-  "categories": ["business", "productivity"],
+  "categories": [
+    "business",
+    "productivity"
+  ],
   "icons": [
     {
       "src": "/icon.svg",
