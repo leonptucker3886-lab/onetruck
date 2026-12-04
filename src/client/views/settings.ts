@@ -1,5 +1,6 @@
 import { apiRaw } from '../api.ts'
 import { store } from '../store.ts'
+import { APP_VERSION, checkForUpdate } from '../version.ts'
 import type { PaymentMethod } from '../types.ts'
 import { badge, field, h, icon, pageHead, textInput, toast } from '../ui.ts'
 import { invoiceBalance, total } from '../seed.ts'
@@ -256,6 +257,17 @@ export function settingsView(): HTMLElement {
             'Install on this device',
           ),
           h('p', { class: 'fine' }, 'On Android or iOS, this uses the browser’s install prompt. A signed .apk package is the next milestone; this is the same app.'),
+          h('p', { class: 'muted small' }, `Version ${APP_VERSION} — this device checks for a newer build automatically and offers to update.`),
+          h(
+            'button',
+            {
+              class: 'btn btn-ghost',
+              type: 'button',
+              onclick: () => void checkForUpdate(true),
+            },
+            icon('download', 16),
+            'Check for updates',
+          ),
         ),
       ),
       store.isLive

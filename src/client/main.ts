@@ -7,6 +7,7 @@ import { appView } from './app.ts'
 import { marketingView } from './views/marketing.ts'
 import { authView, type AuthMode } from './views/auth.ts'
 import { renderCustomerPortal } from './views/customer-portal.ts'
+import { startUpdateChecks } from './version.ts'
 import { toast } from './ui.ts'
 
 const SECTIONS: Section[] = [
@@ -135,6 +136,7 @@ if ('serviceWorker' in navigator && import.meta.env.PROD) {
 }
 
 llInit()
+startUpdateChecks()
 
 // Customer portal links land on /p/<token> (rewritten to this shell).
 const portalMatch = location.pathname.match(/^\/p\/([A-Za-z0-9_-]+)\/?$/)

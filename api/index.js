@@ -295,6 +295,10 @@ module.exports = async (req, res) => {
     switch (a) {
 
       /* ---------- public ---------- */
+      case "version": {
+        return json(res, 200, { version: String(process.env.VERCEL_GIT_COMMIT_SHA || "dev").slice(0, 7) });
+      }
+
       case "needs-setup": {
         const list = await tenants();
         return json(res, 200, { needsSetup: list.length === 0 });
