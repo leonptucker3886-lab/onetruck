@@ -323,7 +323,7 @@ export function fromApiState(api: ApiState, teamUsers: TeamUser[], apiRoles: Rec
       phone: str(business.phone),
       email: str(business.email),
       taxPct: num(business.taxPct, 8),
-      payments: { stripe: true, paypal: true, ach: true },
+      payments: { stripe: true, paypal: false, ach: false },
     },
     currentUserId: 'owner',
     portalCustomerId: null,

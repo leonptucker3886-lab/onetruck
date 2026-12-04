@@ -41,9 +41,7 @@ export function settingsView(): HTMLElement {
   }
 
   const gates: { id: PaymentMethod; name: string; note: string; icon: string }[] = [
-    { id: 'stripe', name: 'Stripe', note: 'Cards, tap-to-pay, Apple Pay. Connects with your own Stripe account.', icon: '💳' },
-    { id: 'paypal', name: 'PayPal', note: 'For the customer who will not put a card in a form.', icon: '🅿️' },
-    { id: 'ach', name: 'ACH bank transfer', note: 'Best rate for commercial accounts on net 30. Add Plaid or Stripe Financial Connections at launch.', icon: '🏦' },
+    { id: 'stripe', name: 'Stripe', note: 'Card payments through Stripe Checkout — customers pay from their portal link or in person.', icon: '💳' },
   ]
 
   const importInput = h('input', { type: 'file', accept: 'application/json', class: 'hidden-input' })
@@ -172,7 +170,9 @@ export function settingsView(): HTMLElement {
             }),
           ),
         ),
-        h('p', { class: 'fine' }, 'Demo mode records payments without charging anyone. Live keys go in the hosting secrets, never in this file.'),
+        store.isLive
+          ? null
+          : h('p', { class: 'fine' }, 'Demo mode records payments without charging anyone.'),
       ),
       h(
         'section',

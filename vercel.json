@@ -1,5 +1,12 @@
 {
   "rewrites": [
-    { "source": "/login", "destination": "/index.html" }
+    {
+      "source": "/login",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/p/:token",
+      "destination": "/index.html"
+    }
   ]
 }

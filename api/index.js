@@ -454,21 +454,31 @@ module.exports = async (req, res) => {
 
       case "pay-invoice": {
         // owner (cookie) or portal (token)
-        let invoiceId = body.invoiceId, tenantId = null, after = "";
+        let invoiceId = body.invoiceId, tenantId = null, after = "", cancel = "";
         if (body.token) {
           const rows = await sql("SELECT id, data FROM records WHERE kind='customer' AND data->>'portalToken'=$1 LIMIT 1", [String(body.token)]);
           if (!rows.length) return err(res, 401, "Invalid link.");
           tenantId = withId(rows[0]).tenantId;
-          after = `portal?t=${encodeURIComponent(String(body.token))}&session_id={CHECKOUT_SESSION_ID}`;
+          after = `p/${encodeURIComponent(String(body.token))}?session_id={CHECKOUT_SESSION_ID}`;
+          cancel = `p/${encodeURIComponent(String(body.token))}?canceled=1`;
         } else {
           const auth = await readAuth(req);
           if (!auth) return err(res, 401, "Please log in");
           tenantId = auth.tenantId;
-          after = `invoices?paid=1&session_id={CHECKOUT_SESSION_ID}`;
+          after = `?paid=1&session_id={CHECKOUT_SESSION_ID}`;
+          cancel = `?canceled=1`;
         }
         const inv = await getRecord("invoice", invoiceId);
         if (!inv || inv.tenantId !== tenantId) return err(res, 404, "Invoice not found.");
         if (inv.status === "paid") return err(res, 400, "Already paid.");
+        // Charge the balance due, not the invoice total — partial payments
+        // already recorded must not be charged twice. The shop can ask for
+        // a smaller amount (deposit); never more than the balance.
+        const alreadyPaid = (Array.isArray(inv.payments) ? inv.payments : []).reduce((s, pm) => s + (Number(pm && pm.amount) || 0), 0);
+        const balance = Math.round((Number(inv.total || 0) - alreadyPaid) * 100) / 100;
+        if (balance <= 0) return err(res, 400, "Already paid.");
+        const asked = Number(body.amount);
+        const charge = asked > 0 ? Math.min(Math.round(asked * 100) / 100, balance) : balance;
         if (isDemoTenant(tenantId)) {
           const dinv = await getRecord("invoice", invoiceId);
           if (dinv && dinv.tenantId === tenantId && dinv.status !== "paid") {
@@ -476,7 +486,7 @@ module.exports = async (req, res) => {
             await putRecord("invoice", dinv.id, dinv);
           }
           const origin2 = baseUrl(req);
-          const after2 = body.token ? `portal?t=${encodeURIComponent(String(body.token))}` : "invoices?paid=1";
+          const after2 = body.token ? `p/${encodeURIComponent(String(body.token))}` : "?paid=1";
           return json(res, 200, { url: `${origin2}/${after2}`, demo: true });
         }
         const sk = process.env.STRIPE_SECRET_KEY;
@@ -492,11 +502,11 @@ module.exports = async (req, res) => {
         const form = new URLSearchParams({
           mode: "payment",
           "line_items[0][price_data][currency]": "usd",
-          "line_items[0][price_data][unit_amount]": String(Math.round(Number(inv.total) * 100)),
-          "line_items[0][price_data][product_data][name]": inv.title || "Invoice",
+          "line_items[0][price_data][unit_amount]": String(Math.round(charge * 100)),
+          "line_items[0][price_data][product_data][name]": (inv.number ? inv.number + " — " : "") + (inv.title || "Invoice"),
           "line_items[0][quantity]": "1",
           success_url: `${origin}/${after}`,
-          cancel_url: `${origin}/${after.replace("session_id={CHECKOUT_SESSION_ID}", "canceled=1")}`,
+          cancel_url: `${origin}/${cancel}`,
           "metadata[invoiceId]": invoiceId,
           "metadata[tenantId]": tenantId,
           "metadata[plan]": String(body.plan || ""),
@@ -524,8 +534,24 @@ module.exports = async (req, res) => {
         const invoiceId = d.metadata && d.metadata.invoiceId;
         if (invoiceId) {
           const inv = await getRecord("invoice", invoiceId);
-          if (inv && inv.status !== "paid") {
-            inv.status = "paid"; inv.paidAt = Date.now(); inv.paidMethod = "card";
+          if (inv) {
+            // Record the card payment in payments[] — the shop UI derives
+            // balance and history from it. Dedupe by payment reference so a
+            // refreshed return page never double-counts.
+            const ref = String(d.payment_intent || d.id || "");
+            const payments = Array.isArray(inv.payments) ? inv.payments : [];
+            if (!payments.some(pm => pm && String(pm.ref || "") === ref)) {
+              payments.push({
+                amount: Math.round(Number(d.amount_total || 0)) / 100,
+                method: "stripe",
+                at: new Date().toISOString(),
+                ref,
+              });
+              inv.payments = payments;
+            }
+            const paidSum = payments.reduce((s, pm) => s + (Number(pm && pm.amount) || 0), 0);
+            inv.status = paidSum >= Number(inv.total || 0) - 0.005 ? "paid" : "partial";
+            inv.paidAt = Date.now(); inv.paidMethod = "card";
             await putRecord("invoice", invoiceId, inv);
           }
         }
@@ -952,6 +978,30 @@ module.exports = async (req, res) => {
               await sendEmail(cust.email, `${business.name || "Your contractor"} sent you an estimate`, `<p>${business.name || "We"} sent you an estimate: <strong>${est.title || "Estimate"}</strong> — $${Number(est.total || 0).toFixed(2)}.</p><p>View and respond: <a href="${link}">${link}</a></p>`);
             }
             return json(res, 200, { ok: true });
+          }
+
+          case "send-invoice": {
+            const inv = await getRecord("invoice", String(body.invoiceId || ""));
+            if (!inv || inv.tenantId !== tenantId) return err(res, 404, "Invoice not found.");
+            const cust = await getRecord("customer", inv.customerId);
+            if (!cust || !cust.email) return err(res, 400, "This customer has no email address on file.");
+            if (inv.status === "draft") {
+              inv.status = "sent";
+              await putRecord("invoice", inv.id, inv);
+            }
+            const business = await tenantBusiness(tenantId);
+            const alreadyPaid = (Array.isArray(inv.payments) ? inv.payments : []).reduce((s, pm) => s + (Number(pm && pm.amount) || 0), 0);
+            const balance = Math.max(0, Math.round((Number(inv.total || 0) - alreadyPaid) * 100) / 100);
+            const link = `${baseUrl(req)}/p/${cust.portalToken}`;
+            const dueLine = inv.due ? `<p>Due ${inv.due}.</p>` : "";
+            const emailed = isDemoTenant(tenantId) ? false : await sendEmail(
+              cust.email,
+              `${business.name || "Your contractor"} sent you invoice ${inv.number || ""}`.trim(),
+              `<p>${business.name || "We"} sent you invoice <strong>${inv.number || ""}</strong>${inv.title ? ` — ${inv.title}` : ""}.</p>` +
+              `<p>Balance due: <strong>$${balance.toFixed(2)}</strong></p>${dueLine}` +
+              `<p>View it and pay by card here: <a href="${link}">${link}</a></p>`,
+            );
+            return json(res, 200, { ok: true, emailed: !!emailed });
           }
 
           case "send-portal": {

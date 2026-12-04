@@ -27,60 +27,24 @@ const TABS = [
 ]
 
 function payModal(invoice: Invoice): void {
+  // This is the shop-side preview of the customer portal. Real payment
+  // happens from the customer's own portal link, which opens Stripe
+  // Checkout — never record a payment from the preview.
   const balance = invoiceBalance(invoice)
-  const enabled: { id: 'stripe' | 'paypal' | 'ach'; label: string; icon: string }[] = []
-  if (store.state.settings.payments.stripe) enabled.push({ id: 'stripe', label: 'Card', icon: '💳' })
-  if (store.state.settings.payments.paypal) enabled.push({ id: 'paypal', label: 'PayPal', icon: '🅿️' })
-  if (store.state.settings.payments.ach) enabled.push({ id: 'ach', label: 'Bank transfer (ACH)', icon: '🏦' })
-  let method = enabled[0]?.id ?? 'stripe'
-  const list = h('div', { class: 'pay-methods' })
-  const draw = (): void => {
-    list.replaceChildren(
-      ...enabled.map((m) =>
-        h(
-          'button',
-          {
-            type: 'button',
-            class: `pay-method${method === m.id ? ' is-on' : ''}`,
-            onclick: () => { method = m.id; draw() },
-          },
-          h('span', { class: 'pay-icon' }, m.icon),
-          h('b', null, m.label),
-          method === m.id ? icon('check', 16) : null,
-        ),
-      ),
-    )
-  }
-  draw()
   let closeModal = (): void => {}
-  const pay = h(
-    'button',
-    {
-      class: 'btn btn-primary btn-lg',
-      type: 'button',
-      onclick: () => {
-        store.update((s) => {
-          const found = s.invoices.find((i) => i.id === invoice.id)
-          if (!found) return
-          found.payments.push({ id: uid('pm'), at: new Date().toISOString(), amount: balance, method, ref: `portal_${Math.random().toString(36).slice(2, 8)}` })
-          found.status = 'paid'
-        })
-        closeModal()
-        toast(`${money(balance)} paid — receipt is in your email`)
-      },
-    },
-    `Pay ${money(balance)}`,
-  )
   const modal = openModal(
     'Pay your bill',
     h(
       'div',
       { class: 'pay-gate' },
       h('div', { class: 'pay-balance' }, h('span', { class: 'field-label' }, `Invoice ${invoice.number}`), h('b', null, money(balance))),
-      list,
-      h('p', { class: 'fine' }, 'Demo mode — nothing is charged. Live payments run through the shop’s Stripe, PayPal and ACH accounts.'),
+      h('p', { class: 'fine' }, 'Preview only — nothing is charged here. Your customer pays by card from their portal link, through Stripe’s secure checkout.'),
     ),
-    h('div', { class: 'modal-actions' }, pay),
+    h(
+      'div',
+      { class: 'modal-actions' },
+      h('button', { class: 'btn btn-primary btn-lg', type: 'button', onclick: () => closeModal() }, 'Got it'),
+    ),
   )
   closeModal = modal.close
 }
@@ -146,7 +110,7 @@ export function portalView(): HTMLElement {
   const s = store.state
   const customer = s.customers.find((c) => c.id === s.portalCustomerId) ?? s.customers[0]
   if (!customer) {
-    return h('div', { class: 'portal-empty' }, h('h2', null, 'No customer to show'), h('a', { class: 'btn btn-primary', href: '#/demo' }, 'Back to the shop'))
+    return h('div', { class: 'portal-empty' }, h('h2', null, 'No customer to show'), h('a', { class: 'btn btn-primary', href: store.isLive ? '#/app/dashboard' : '#/demo/dashboard' }, 'Back to the shop'))
   }
   const tab = store.ui.portalTab
   const jobs = s.jobs.filter((j) => j.customerId === customer.id)
@@ -183,7 +147,7 @@ export function portalView(): HTMLElement {
         'div',
         { class: 'portal-nav-right' },
         h('label', { class: 'portal-switch' }, h('span', { class: 'field-label' }, 'Demo: viewing as'), switcher),
-        h('a', { class: 'btn btn-ghost btn-sm', href: '#/demo' }, icon('arrow', 15), 'Back to the shop'),
+        h('a', { class: 'btn btn-ghost btn-sm', href: store.isLive ? '#/app/dashboard' : '#/demo/dashboard' }, icon('arrow', 15), 'Back to the shop'),
       ),
     ),
     h(

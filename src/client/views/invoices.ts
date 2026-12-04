@@ -1,4 +1,5 @@
 import { store } from '../store.ts'
+import { api } from '../api.ts'
 import { invoiceBalance, paidTotal, total, uid } from '../seed.ts'
 import type { Estimate, Invoice, PaymentMethod } from '../types.ts'
 import {
@@ -58,7 +59,7 @@ export function createInvoiceFromEstimate(est: Estimate): Invoice | null {
       customerId: est.customerId,
       from: 'company',
       author: store.me.name,
-      body: `${invoice.number} — ${money(total(invoice))} due ${fmtDay(invoice.due)}. Pay by card, PayPal or bank transfer from the portal.`,
+      body: `${invoice.number} — ${money(total(invoice))} due ${fmtDay(invoice.due)}. Pay by card from the portal.`,
       at: new Date().toISOString(),
       files: [],
     })
@@ -70,8 +71,6 @@ export function createInvoiceFromEstimate(est: Estimate): Invoice | null {
 export function openPaymentGate(invoice: Invoice): void {
   const enabled: PaymentMethod[] = []
   if (store.state.settings.payments.stripe) enabled.push('stripe')
-  if (store.state.settings.payments.paypal) enabled.push('paypal')
-  if (store.state.settings.payments.ach) enabled.push('ach')
   enabled.push('check', 'cash')
 
   let method: PaymentMethod = enabled[0] ?? 'cash'
@@ -79,11 +78,11 @@ export function openPaymentGate(invoice: Invoice): void {
   const amount = textInput(balance.toFixed(2), '', 'number')
   const ref = textInput('', 'Check #, transfer ID, or leave blank', 'text')
   const methodList = h('div', { class: 'pay-methods' })
-  const detail = h('p', { class: 'pay-detail' }, 'Card is charged on the spot. The customer gets a receipt from Stripe and the invoice closes itself out.')
+  const detail = h('p', { class: 'pay-detail' }, 'Opens Stripe’s secure checkout so the customer can pay by card.')
   const methodsMeta: Record<PaymentMethod, { label: string; note: string; icon: string }> = {
-    stripe: { label: 'Card · Stripe', note: 'Tap-to-pay or keyed card. Fees apply.', icon: '💳' },
-    paypal: { label: 'PayPal', note: 'Good for the customer who refuses to type a card.', icon: '🅿️' },
-    ach: { label: 'ACH', note: 'Best for the net-30 commercial account.', icon: '🏦' },
+    stripe: { label: 'Card · Stripe', note: 'Opens Stripe’s secure checkout so the customer can pay by card.', icon: '💳' },
+    paypal: { label: 'PayPal', note: '', icon: '🅿️' },
+    ach: { label: 'ACH', note: '', icon: '🏦' },
     check: { label: 'Check', note: 'Record it now, deposit it later.', icon: '🧾' },
     cash: { label: 'Cash', note: 'Count it, log it, hand over a receipt.', icon: '💵' },
   }
@@ -125,10 +124,27 @@ export function openPaymentGate(invoice: Invoice): void {
     {
       class: 'btn btn-primary',
       type: 'button',
-      onclick: () => {
+      onclick: async () => {
         const value = Math.max(0, Number(amount.value) || 0)
         if (!value) {
           toast('Enter an amount', 'warn')
+          return
+        }
+        if (method === 'stripe' && store.isLive) {
+          // Real card payment: the server creates a Stripe Checkout session
+          // for this amount and we hand the customer over to Stripe. The
+          // invoice is marked paid when Stripe confirms on the way back.
+          take.disabled = true
+          take.textContent = 'Opening Stripe…'
+          try {
+            const r = await api<{ url: string }>('pay-invoice', { body: { invoiceId: invoice.id, amount: value } })
+            if (!r.url) throw new Error('Stripe did not return a checkout link.')
+            window.location.href = r.url
+          } catch (err) {
+            take.disabled = false
+            take.textContent = 'Record payment'
+            toast(err instanceof Error ? err.message : 'Could not open Stripe checkout.', 'warn')
+          }
           return
         }
         store.update((s) => {
@@ -139,7 +155,7 @@ export function openPaymentGate(invoice: Invoice): void {
             at: new Date().toISOString(),
             amount: value,
             method,
-            ref: ref.value.trim() || `demo_${Math.random().toString(36).slice(2, 8)}`,
+            ref: ref.value.trim() || `${method}_${Math.random().toString(36).slice(2, 8)}`,
           })
           found.status = invoiceBalance(found) <= 0.01 ? 'paid' : 'partial'
         })
@@ -160,7 +176,9 @@ export function openPaymentGate(invoice: Invoice): void {
       methodList,
       detail,
       h('div', { class: 'form-grid two' }, field('Amount', amount), field('Reference', ref)),
-      h('p', { class: 'fine' }, 'Demo mode: no live charge is made and no card data is stored. Stripe, PayPal and ACH connect at launch through your own merchant account.'),
+      h('p', { class: 'fine' }, store.isLive
+        ? 'Card payments run through Stripe — the customer pays on Stripe’s secure page and the invoice closes itself out. Cash and check are recorded here.'
+        : 'Demo mode: no live charge is made and no card data is stored.'),
     ),
     h(
       'div',
@@ -234,6 +252,21 @@ function invoiceEditor(invoice: Invoice): HTMLElement {
         h('div', { class: 'balance-pill' }, h('span', null, balance > 0 ? 'Balance' : 'Settled'), h('b', null, money(balance))),
         canPay && balance > 0
           ? h('button', { class: 'btn btn-primary btn-sm', type: 'button', onclick: () => openPaymentGate(invoice) }, icon('dollar', 15), 'Take payment')
+          : null,
+        canEdit && customer?.email && balance > 0
+          ? h('button', {
+              class: 'btn btn-ghost btn-sm',
+              type: 'button',
+              onclick: async () => {
+                try {
+                  const r = await api<{ emailed?: boolean }>('send-invoice', { body: { invoiceId: invoice.id } })
+                  if (invoice.status === 'draft') mutate((i) => { i.status = 'sent' })
+                  toast(r.emailed ? 'Invoice emailed' : 'Invoice marked sent — email could not be delivered', r.emailed ? undefined : 'warn')
+                } catch (err) {
+                  toast(err instanceof Error ? err.message : 'Could not email the invoice.', 'warn')
+                }
+              },
+            }, icon('mail', 15), 'Email invoice')
           : null,
         canEdit && invoice.status === 'draft'
           ? h('button', { class: 'btn btn-ghost btn-sm', type: 'button', onclick: () => { mutate((i) => { i.status = 'sent' }); toast('Invoice marked sent') } }, 'Mark sent')
@@ -363,12 +396,12 @@ export function invoicesView(): HTMLElement {
       h(
         'div',
         { class: 'pay-gate-strip' },
-        ...(['stripe', 'paypal', 'ach'] as const).map((m) =>
+        ...(['stripe'] as const).map((m) =>
           h(
             'span',
             { class: `gate-chip${s.settings.payments[m] ? ' is-on' : ''}` },
-            m === 'stripe' ? '💳' : m === 'paypal' ? '🅿️' : '🏦',
-            m === 'stripe' ? 'Stripe' : m === 'paypal' ? 'PayPal' : 'ACH',
+            '💳',
+            'Stripe',
             s.settings.payments[m] ? icon('check', 13) : badge('off', 'muted'),
           ),
         ),

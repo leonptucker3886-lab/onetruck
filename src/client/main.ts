@@ -2,10 +2,11 @@ import '@fontsource-variable/space-grotesk/index.css'
 import '@fontsource-variable/inter/index.css'
 import './style.css'
 import { store, type Section } from './store.ts'
-import { llInit } from './api.ts'
+import { api, llInit } from './api.ts'
 import { appView } from './app.ts'
 import { marketingView } from './views/marketing.ts'
 import { authView, type AuthMode } from './views/auth.ts'
+import { renderCustomerPortal } from './views/customer-portal.ts'
 import { toast } from './ui.ts'
 
 const SECTIONS: Section[] = [
@@ -135,4 +136,34 @@ if ('serviceWorker' in navigator && import.meta.env.PROD) {
 
 llInit()
 
-void render(true)
+// Customer portal links land on /p/<token> (rewritten to this shell).
+const portalMatch = location.pathname.match(/^\/p\/([A-Za-z0-9_-]+)\/?$/)
+if (portalMatch) {
+  void renderCustomerPortal(root, portalMatch[1])
+} else {
+  // Returning from Stripe Checkout after taking a card payment in the shop:
+  // confirm the session with the server (marks the invoice paid), then land
+  // back on Invoices with fresh state.
+  const qs = new URLSearchParams(location.search)
+  if (qs.get('session_id')) {
+    const sessionId = qs.get('session_id') as string
+    history.replaceState(null, '', location.pathname)
+    void (async () => {
+      try {
+        await api('stripe-confirm', { body: { session_id: sessionId } })
+        toast('Card payment confirmed')
+      } catch {
+        toast('Could not confirm that payment yet — check the invoice in a minute.', 'warn')
+      }
+      location.hash = '#/app/invoices'
+      void render(true)
+    })()
+  } else if (qs.get('canceled')) {
+    history.replaceState(null, '', location.pathname)
+    toast('Checkout canceled — no charge was made.', 'warn')
+    location.hash = '#/app/invoices'
+    void render(true)
+  } else {
+    void render(true)
+  }
+}
