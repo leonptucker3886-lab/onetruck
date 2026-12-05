@@ -264,7 +264,7 @@ export function teamView(): HTMLElement {
       h('div', { class: 'panel-head' }, h('h2', null, 'Seats'), badge(`${s.users.length} people`, 'neutral')),
       h(
         'div',
-        { class: 'table' },
+        { class: 'table seat-table' },
         h(
           'div',
           { class: 'table-head' },
@@ -289,9 +289,9 @@ export function teamView(): HTMLElement {
           })
           return h(
             'div',
-            { class: 'table-row' },
-            h('div', { class: 'cell-person' }, avatar(u.name, u.color, 30), h('div', null, h('b', null, u.name), h('span', { class: 'muted small' }, u.email))),
-            h('div', null, roleSelect),
+            { class: 'table-row seat-row' },
+            h('div', { class: 'cell-person' }, avatar(u.name, u.color, 30), h('div', null, h('b', null, u.name), h('span', { class: 'muted small seat-email' }, u.email))),
+            h('div', { class: 'seat-role' }, roleSelect),
             h('div', { class: 'cell-stack' }, h('span', null, u.phone), h('span', { class: 'muted small' }, userName(u.id) === u.name ? 'Active' : '')),
             h('div', null, role.permissions.includes('view.invoices') ? badge('Yes', 'ok') : badge('No', 'muted')),
             h('div', null, u.tech ? badge('Crew', 'info') : badge('Office', 'neutral')),

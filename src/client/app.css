@@ -599,6 +599,14 @@
 .cell-person b { font-size: 12.5px; }
 .cell-stack { display: flex; flex-direction: column; }
 .table-row .input { padding: 5px 9px; font-size: 12px; }
+.seat-row { grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 1fr) 0.6fr 0.6fr; }
+.seat-row > div { min-width: 0; }
+.seat-email { overflow-wrap: anywhere; }
+.seat-role .input { width: 100%; }
+@media (max-width: 640px) {
+  .seat-table .seat-row { grid-template-columns: minmax(0, 1fr); gap: 6px; align-items: start; }
+  .seat-row .cell-person { width: 100%; }
+}
 
 .role-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 10px; }
 .role-card { background: #fbf8f1; border: 1px solid var(--line); border-radius: 11px; padding: 13px; display: flex; flex-direction: column; gap: 7px; }
