@@ -1,6 +1,6 @@
 {
-  "name": "OneTruck \u2014 Field Management",
-  "short_name": "OneTruck",
+  "name": "Ledgerline by OneTruck",
+  "short_name": "Ledgerline",
   "description": "Estimates, invoices, scheduling, forms and a customer portal for one- and two-truck trade shops.",
   "start_url": "/#/app/dashboard",
   "scope": "/",

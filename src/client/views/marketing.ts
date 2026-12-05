@@ -274,7 +274,7 @@ function compareSection(): HTMLElement {
         h(
           'p',
           { class: 'lede' },
-          'Jobber and Housecall Pro built for shops with a front desk. OneTruck is built for the guy who is also the front desk. We keep the parts you actually open every day and cut the rest.',
+          'Jobber and Housecall Pro built for shops with a front desk. Ledgerline by OneTruck is built for the guy who is also the front desk. We keep the parts you actually open every day and cut the rest.',
         ),
         h(
           'ul',
@@ -364,7 +364,7 @@ export function marketingView(): HTMLElement {
         'a',
         { class: 'brand', href: '#/' },
         h('span', { class: 'brand-tile' }, '1T'),
-        h('span', { class: 'brand-text' }, h('b', null, 'ONETRUCK'), h('small', null, 'Leonlink presents')),
+        h('span', { class: 'brand-text' }, h('b', null, 'LEDGERLINE'), h('small', null, 'LEONLINK presents · by OneTruck')),
       ),
       h(
         'nav',
@@ -517,8 +517,8 @@ export function marketingView(): HTMLElement {
         h(
           'div',
           null,
-          h('div', { class: 'brand' }, h('span', { class: 'brand-tile' }, '1T'), h('span', { class: 'brand-text' }, h('b', null, 'ONETRUCK'), h('small', null, 'Leonlink presents'))),
-          h('p', { class: 'fine' }, 'Made for OneTruck operations. Demo build — data stays in this browser.'),
+          h('div', { class: 'brand' }, h('span', { class: 'brand-tile' }, '1T'), h('span', { class: 'brand-text' }, h('b', null, 'LEDGERLINE'), h('small', null, 'LEONLINK presents · by OneTruck'))),
+          h('p', { class: 'fine' }, 'LEONLINK presents Ledgerline by OneTruck. Demo build — data stays in this browser.'),
         ),
         h(
           'div',

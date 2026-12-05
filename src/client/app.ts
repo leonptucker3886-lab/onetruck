@@ -99,7 +99,7 @@ export function appView(): HTMLElement {
       'a',
       { class: 'brand rail-brand', href: '#/' },
       h('span', { class: 'brand-tile' }, '1T'),
-      h('span', { class: 'brand-text' }, h('b', null, 'ONETRUCK'), h('small', null, 'Leonlink presents')),
+      h('span', { class: 'brand-text' }, h('b', null, 'LEDGERLINE'), h('small', null, 'LEONLINK presents · by OneTruck')),
     ),
     h(
       'nav',

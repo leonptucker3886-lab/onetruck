@@ -129,7 +129,13 @@ window.addEventListener('beforeinstallprompt', (event) => {
 
 if ('serviceWorker' in navigator && import.meta.env.PROD) {
   window.addEventListener('load', () => {
-    navigator.serviceWorker.register('/sw.js').catch(() => {
+    navigator.serviceWorker.register('/sw.js', { updateViaCache: 'none' }).then((reg) => {
+      // Ask for a fresh service worker whenever the app returns to the
+      // foreground, so a new deploy is never trapped behind a stale SW.
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible') void reg.update().catch(() => undefined)
+      })
+    }).catch(() => {
       /* offline caching is a bonus, not a requirement */
     })
   })
