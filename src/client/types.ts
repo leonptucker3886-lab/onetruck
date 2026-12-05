@@ -93,7 +93,7 @@ export interface Job {
   checklist: { label: string; done: boolean }[]
 }
 
-export type ItemKind = 'service' | 'product' | 'warranty'
+export type ItemKind = 'service' | 'product' | 'warranty' | 'material'
 
 export interface CatalogItem {
   id: string
@@ -103,6 +103,8 @@ export interface CatalogItem {
   price: number
   unit: string
   icon: string
+  cost?: number
+  markupPct?: number
 }
 
 export interface Line {
@@ -114,6 +116,7 @@ export interface Line {
   qty: number
   price: number
   icon: string
+  cost?: number
 }
 
 export type DocStatus = 'draft' | 'sent' | 'approved' | 'declined' | 'invoiced'

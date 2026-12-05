@@ -14,6 +14,7 @@ export const lineFromItem = (item: CatalogItem, qty = 1): Line => ({
   qty,
   price: item.price,
   icon: item.icon,
+  cost: item.cost,
 })
 
 export const custName = (id: string): string =>
@@ -120,6 +121,9 @@ export function totalsBlock(
   const disc = sub * (doc.discountPct / 100)
   const tax = (sub - disc) * (doc.taxPct / 100)
   const grand = sub - disc + tax
+  const matCost = doc.lines.reduce((s, l) => s + (l.cost ? l.qty * l.cost : 0), 0)
+  const matSell = doc.lines.reduce((s, l) => s + (l.cost ? l.qty * l.price : 0), 0)
+  const showMargin = matCost > 0 && (!store.isLive || store.meta?.role === 'owner' || store.meta?.role === 'admin')
   return h(
     'div',
     { class: 'totals' },
@@ -132,6 +136,9 @@ export function totalsBlock(
       ? h('div', { class: 'totals-row' }, h('span', null, 'Paid'), h('b', null, `−${money(opts.paid)}`))
       : null,
     h('div', { class: 'totals-row grand' }, h('span', null, opts.paid ? 'Balance due' : 'Total'), h('b', null, money(opts.paid ? grand - opts.paid : grand))),
+    showMargin
+      ? h('div', { class: 'totals-row discount' }, h('span', null, 'Materials margin (owner/admin only)'), h('b', null, `${money(matSell - matCost)} on ${money(matCost)} cost`))
+      : null,
   )
 }
 

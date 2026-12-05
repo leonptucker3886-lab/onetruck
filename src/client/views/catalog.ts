@@ -20,6 +20,7 @@ const TABS: { id: ItemKind; label: string; blurb: string }[] = [
   { id: 'service', label: 'Services', blurb: 'Labor and visits. This is what the sweep, the inspection and the sweep-up cost.' },
   { id: 'product', label: 'Products', blurb: 'Parts and goods that leave the truck: caps, liners, alarms.' },
   { id: 'warranty', label: 'Warranties & plans', blurb: 'Recurring plans and coverage. Sold once, renewed forever.' },
+  { id: 'material', label: 'Materials', blurb: 'Your own pricebook: add your standard materials once — cost, markup, sell price — and every estimate prices them the same.' },
 ]
 
 export function openItemForm(existing?: CatalogItem, kind?: ItemKind): void {
@@ -28,7 +29,11 @@ export function openItemForm(existing?: CatalogItem, kind?: ItemKind): void {
   const price = textInput(String(existing?.price ?? ''), '129', 'number')
   const unit = textInput(existing?.unit ?? 'each', 'each / per ft / per vent')
   const iconInput = textInput(existing?.icon ?? '🧰', 'Emoji')
-  const kindSelect = selectInput(['service', 'product', 'warranty'], existing?.kind ?? kind ?? 'service')
+  const kindSelect = selectInput(['service', 'product', 'warranty', 'material'], existing?.kind ?? kind ?? 'service')
+  const cost = textInput(String(existing?.cost ?? ''), 'Your cost', 'number')
+  const markup = textInput(String(existing?.markupPct ?? ''), '50', 'number')
+  const syncSell = () => { const c = Number(cost.value) || 0; const m = Number(markup.value) || 0; if (c > 0) price.value = String(Math.round(c * (1 + m / 100) * 100) / 100) }
+  cost.addEventListener('input', syncSell); markup.addEventListener('input', syncSell)
 
   let closeModal = (): void => {}
 
@@ -49,6 +54,8 @@ export function openItemForm(existing?: CatalogItem, kind?: ItemKind): void {
           unit: unit.value.trim() || 'each',
           icon: iconInput.value.trim() || '🧰',
           kind: kindSelect.value as ItemKind,
+          cost: Math.max(0, Number(cost.value) || 0) || undefined,
+          markupPct: Math.max(0, Number(markup.value) || 0) || undefined,
         }
         store.update((s) => {
           if (existing) {
@@ -72,7 +79,9 @@ export function openItemForm(existing?: CatalogItem, kind?: ItemKind): void {
       { class: 'form-grid' },
       field('Name', name),
       field('Description', description),
-      field('Price', price),
+      field('Sell price', price),
+      field('Your cost (materials)', cost, 'What you pay. Sell price fills in from cost + markup; edit it if you want.'),
+      field('Markup %', markup),
       field('Unit', unit, 'How it is sold: each, per ft, per vent, per year'),
       field('Category', kindSelect),
       field('Picture icon', iconInput, 'Keeps the estimate scannable on a phone'),
@@ -96,7 +105,7 @@ export function catalogView(): HTMLElement {
   return h(
     'div',
     { class: 'view-stack' },
-    pageHead('Item list', 'Services, products and warranties, kept apart so the estimate stays honest.', [
+    pageHead('Item list & materials', 'Services, products, warranties and your materials pricebook — kept apart so the estimate stays honest.', [
       canEdit ? h('button', { class: 'btn btn-primary', type: 'button', onclick: () => openItemForm(undefined, tab.id) }, icon('plus', 16), 'New item') : null,
     ]),
     h(
@@ -129,7 +138,12 @@ export function catalogView(): HTMLElement {
           h(
             'div',
             { class: 'item-foot' },
-            h('b', { class: 'item-price' }, money(item.price), h('span', null, ` / ${item.unit}`)),
+            h('div', null,
+              h('b', { class: 'item-price' }, money(item.price), h('span', null, ` / ${item.unit}`)),
+              item.cost && (store.meta?.role === 'owner' || store.meta?.role === 'admin' || !store.isLive)
+                ? h('div', { class: 'muted small' }, `cost ${money(item.cost)} · margin ${money(item.price - item.cost)}${item.price > 0 ? ` (${Math.round(((item.price - item.cost) / item.price) * 100)}%)` : ''}`)
+                : null,
+            ),
             h(
               'div',
               { class: 'item-actions' },
@@ -157,7 +171,7 @@ export function catalogView(): HTMLElement {
           ),
         ),
       ),
-      items.length ? null : h('p', { class: 'empty-inline' }, 'Nothing here yet.'),
+      items.length ? null : h('p', { class: 'empty-inline' }, tab.id === 'material' ? 'Your pricebook starts empty. Add your standard materials — cost, markup, sell price — once, and reuse them on every estimate.' : 'Nothing here yet.'),
     ),
     h(
       'div',

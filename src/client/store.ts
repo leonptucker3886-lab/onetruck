@@ -42,7 +42,7 @@ export interface UIState {
   search: string
   boardTech: string
   crmTab: 'customers' | 'board' | 'inbox'
-  catalogTab: 'service' | 'product' | 'warranty'
+  catalogTab: 'service' | 'product' | 'warranty' | 'material'
   portalTab: string
 }
 

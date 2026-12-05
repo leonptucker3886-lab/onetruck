@@ -109,7 +109,7 @@ export function lineTable(
   )
 }
 
-const KIND_LABEL: Record<ItemKind, string> = { service: 'Services', product: 'Products', warranty: 'Warranties' }
+const KIND_LABEL: Record<ItemKind, string> = { service: 'Services', product: 'Products', warranty: 'Warranties', material: 'Materials' }
 
 export function openItemPicker(onPick: (item: CatalogItem, qty: number) => void): void {
   let kind: ItemKind = 'service'
@@ -121,7 +121,7 @@ export function openItemPicker(onPick: (item: CatalogItem, qty: number) => void)
 
   const draw = (): void => {
     tabs.replaceChildren(
-      ...(['service', 'product', 'warranty'] as ItemKind[]).map((k) =>
+      ...(['service', 'product', 'warranty', 'material'] as ItemKind[]).map((k) =>
         h('button', { class: `seg${kind === k ? ' is-on' : ''}`, type: 'button', onclick: () => { kind = k; draw() } }, KIND_LABEL[k]),
       ),
     )
@@ -163,7 +163,7 @@ export function openItemPicker(onPick: (item: CatalogItem, qty: number) => void)
     h(
       'div',
       { class: 'picker' },
-      searchBox('Search services, products, warranties…', '', (v) => { query = v; draw() }),
+      searchBox('Search services, products, materials…', '', (v) => { query = v; draw() }),
       h('div', { class: 'picker-tools' }, tabs, h('label', { class: 'qty-inline' }, h('span', { class: 'field-label' }, 'Qty each add'), qtyInput)),
       list,
     ),
@@ -178,7 +178,7 @@ export function openCustomLine(onSave: (line: Line, saveToCatalog: boolean) => v
   const price = textInput('0', '', 'number')
   const qty = textInput('1', '', 'number')
   const iconInput = textInput('📦', 'Emoji or short label')
-  const kind = selectInput(['service', 'product', 'warranty'], 'service')
+  const kind = selectInput(['service', 'product', 'warranty', 'material'], 'service')
   const save = h('input', { type: 'checkbox', checked: true })
 
   let closeModal = (): void => {}

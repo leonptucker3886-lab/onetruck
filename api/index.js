@@ -1315,6 +1315,41 @@ module.exports = async (req, res) => {
 
           case "del": {
             if (!id) return err(res, 400, "Missing id.");
+            if (kind === "role") {
+              // Role deletion: admin-only (enforced above), Owner role is
+              // protected, and a role still assigned to a team member can't
+              // be deleted until they're moved to another role.
+              if (id === "owner") return err(res, 400, "The Owner role can't be deleted.");
+              const usersV = await getSetting(`t:${tenantId}:users`);
+              const team = usersV ? JSON.parse(usersV) : [];
+              const roleString = { office: "admin", shift: "dispatcher", tech: "crew" }[id] || id;
+              const assigned = team.filter(u => String(u.role || "") === roleString || String(u.role || "") === id);
+              if (assigned.length) return err(res, 400, `That role is still assigned to ${assigned.map(u => u.name || u.email).join(", ")}. Move them to another role first.`);
+              const rec = await getRecord("role", id);
+              if (rec && rec.tenantId === tenantId) {
+                await delRecord("role", id);
+              } else {
+                // Built-in roles may never have been saved; the client seeds
+                // them when none exist. Materialize the remaining built-ins
+                // so the deleted one stays deleted.
+                const existing = await listRecords("role", tenantId);
+                if (!existing.length) {
+                  const ALL = ["view.dashboard","view.customers","edit.customers","view.schedule","edit.schedule","complete.job","view.estimates","edit.estimates","view.invoices","edit.invoices","record.payment","view.catalog","edit.catalog","view.forms","edit.forms","view.team","edit.team","view.reports","view.proof","view.reviews","view.portal","manage.settings"];
+                  const BUILTIN = [
+                    { id: "owner", name: "Owner", permissions: ALL, blurb: "Full access. Sets custom roles and permissions." },
+                    { id: "office", name: "Office Manager", permissions: ALL.filter(p => p !== "manage.settings"), blurb: "Runs the office: books, bills, chases money, imports data." },
+                    { id: "service", name: "Service Manager", permissions: ["view.dashboard","view.customers","edit.customers","view.schedule","edit.schedule","view.estimates","edit.estimates","view.invoices","view.catalog","edit.catalog","view.forms","edit.forms","view.team","view.reports","view.proof","view.reviews","complete.job","view.portal"], blurb: "Owns sold work, crews, and quality control." },
+                    { id: "shift", name: "Shift Supervisor", permissions: ["view.dashboard","view.customers","view.schedule","edit.schedule","view.estimates","view.invoices","view.catalog","view.forms","view.team","view.proof","complete.job"], blurb: "Moves today's work, signs off jobs, keeps the crew moving." },
+                    { id: "csr", name: "Customer Service Rep", permissions: ["view.dashboard","view.customers","edit.customers","view.schedule","edit.schedule","view.estimates","edit.estimates","view.invoices","view.catalog","view.forms","view.proof","view.reviews","view.portal"], blurb: "Answers the phone, books calls, sends estimates and reminders." },
+                    { id: "tech", name: "Technician", permissions: ["view.dashboard","view.customers","view.schedule","view.forms","complete.job","view.catalog","view.proof"], blurb: "Sees today's route, customer details, and the forms to fill in the field." },
+                  ];
+                  for (const r of BUILTIN) {
+                    if (r.id !== id) await putRecord("role", r.id, { tenantId, createdAt: Date.now(), ...r, builtin: true });
+                  }
+                }
+              }
+              return json(res, 200, { ok: true });
+            }
             if (kind === "file" || kind === "note" || kind === "report" || kind === "template") {
               const rec = await getRecord(kind, id);
               if (!rec || rec.tenantId !== tenantId) return err(res, 404, "Not found.");

@@ -106,6 +106,40 @@ export function openRoleForm(existing?: Role): void {
   closeModal = modal.close
 }
 
+export function deleteRole(role: Role): void {
+  if (role.id === 'owner') {
+    toast("The Owner role can't be deleted.", 'warn')
+    return
+  }
+  const assigned = store.state.users.filter((u) => u.roleId === role.id)
+  if (assigned.length) {
+    toast(`That role is still assigned to ${assigned.map((u) => u.name).join(', ')}. Move them to another role first.`, 'warn')
+    return
+  }
+  let closeModal = (): void => {}
+  const confirmBtn = h(
+    'button',
+    {
+      class: 'btn btn-primary',
+      type: 'button',
+      onclick: () => {
+        store.update((s) => {
+          s.roles = s.roles.filter((r) => r.id !== role.id)
+        })
+        toast(`Role "${role.name}" deleted`)
+        closeModal()
+      },
+    },
+    'Delete role',
+  )
+  const modal = openModal(
+    `Delete ${role.name}?`,
+    h('p', { class: 'muted' }, 'The role disappears from Team & roles and the seat picker. Nobody is assigned to it, so nobody loses access. This cannot be undone.'),
+    h('div', { class: 'modal-actions' }, h('button', { class: 'btn btn-ghost', type: 'button', onclick: () => closeModal() }, 'Cancel'), confirmBtn),
+  )
+  closeModal = modal.close
+}
+
 export function openUserForm(): void {
   const name = textInput('', 'First last')
   const phone = textInput('', '(518) 555-0000', 'tel')
@@ -294,6 +328,9 @@ export function teamView(): HTMLElement {
               { class: 'role-card-foot' },
               h('span', { class: 'muted small' }, `${s.users.filter((u) => u.roleId === role.id).length} people`),
               canRoles ? h('button', { class: 'text-link', type: 'button', onclick: () => openRoleForm(role) }, 'Edit', icon('edit', 13)) : null,
+              canRoles && role.id !== 'owner'
+                ? h('button', { class: 'text-link', type: 'button', onclick: () => deleteRole(role) }, 'Delete', icon('trash', 13))
+                : null,
             ),
           ),
         ),
