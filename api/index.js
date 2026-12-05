@@ -1042,7 +1042,7 @@ module.exports = async (req, res) => {
               sub.at = b.at ? String(b.at) : new Date(now).toISOString();
               const vals = (b.values && typeof b.values === "object") ? b.values : {};
               sub.values = {};
-              for (const [k, v] of Object.entries(vals)) sub.values[clip(k, 80)] = clip(v, 4000);
+              for (const [k, v] of Object.entries(vals)) sub.values[clip(k, 80)] = clip(v, k === "__snapshot" ? 20000 : 4000);
               await putRecord("submission", b.id || uid(), sub);
               return json(res, 200, { ok: true });
             }

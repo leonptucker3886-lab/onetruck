@@ -23,6 +23,7 @@ import {
 } from '../ui.ts'
 import { custName, custOf, estBadge, invBadge, jobBadge, userName, userOf } from './common.ts'
 import { openJobEditor, openJobSheet } from './jobs.ts'
+import { openSubmissionView, submissionAnswerCount, submissionTitle } from './forms.ts'
 import { createEstimateFor } from './estimates.ts'
 
 export function openCustomerForm(existing?: Customer): void {
@@ -355,16 +356,15 @@ function customerDetail(customer: Customer): HTMLElement {
           ? h(
               'div',
               { class: 'mini-list' },
-              ...submissions.map((sub) => {
-                const tpl = s.forms.find((f) => f.id === sub.templateId)
-                return h(
-                  'div',
-                  { class: 'mini-item static' },
+              ...submissions.map((sub) =>
+                h(
+                  'button',
+                  { class: 'mini-item', type: 'button', onclick: () => openSubmissionView(sub) },
                   h('span', { class: 'mini-thumb' }, '✍️'),
-                  h('div', { class: 'mini-item-main' }, h('b', null, tpl?.name ?? 'Form'), h('span', null, `${Object.keys(sub.values).length} answers · ${fromNow(sub.at)}`)),
-                  badge('Signed', 'ok'),
-                )
-              }),
+                  h('div', { class: 'mini-item-main' }, h('b', null, submissionTitle(sub)), h('span', null, `${submissionAnswerCount(sub)} answers · ${fromNow(sub.at)}`)),
+                  badge('View', 'ok'),
+                ),
+              ),
             )
           : h('p', { class: 'muted small' }, 'No forms submitted yet.'),
       ),
