@@ -272,6 +272,70 @@ function baseUrl(req) {
   return `${proto}://${host}`;
 }
 
+
+/* ---------------- Stripe Connect (Express, direct charges, no app fee) ----------------
+   Each crew onboards its own Express account; invoice Checkout sessions are
+   created ON that account so money lands with the crew, not the platform.
+   Tenants not yet onboarded keep the platform-key fallback. */
+async function stripeFetch(path, { method = "GET", form = null, account = null } = {}) {
+  const sk = process.env.STRIPE_SECRET_KEY;
+  if (!sk) throw new Error("stripe not configured");
+  const headers = { Authorization: "Bearer " + sk };
+  if (account) headers["Stripe-Account"] = account;
+  let body;
+  if (form) { headers["Content-Type"] = "application/x-www-form-urlencoded"; body = form.toString(); }
+  const r = await fetch("https://api.stripe.com" + path, { method, headers, body });
+  const d = await r.json().catch(() => ({}));
+  return { ok: r.ok, status: r.status, data: d };
+}
+async function tenantConnect(tenantId) {
+  const v = await getSetting(`t:${tenantId}:connect`);
+  return v ? JSON.parse(v) : null;
+}
+function connectSnapshot(acct) {
+  const req = (acct && acct.requirements) || {};
+  return {
+    accountId: acct.id,
+    chargesEnabled: !!acct.charges_enabled,
+    payoutsEnabled: !!acct.payouts_enabled,
+    detailsSubmitted: !!acct.details_submitted,
+    requirementsDue: [...(req.currently_due || []), ...(req.past_due || [])].slice(0, 20),
+    disabledReason: req.disabled_reason || "",
+    updatedAt: Date.now(),
+  };
+}
+async function refreshConnect(tenantId) {
+  const cur = await tenantConnect(tenantId);
+  if (!cur || !cur.accountId) return null;
+  const { ok, data } = await stripeFetch("/v1/accounts/" + encodeURIComponent(cur.accountId));
+  if (!ok) return cur;
+  const snap = Object.assign({}, cur, connectSnapshot(data));
+  await setSetting(`t:${tenantId}:connect`, JSON.stringify(snap));
+  return snap;
+}
+const connectPublic = c => c ? {
+  connected: !!c.accountId, chargesEnabled: !!c.chargesEnabled,
+  payoutsEnabled: !!c.payoutsEnabled, detailsSubmitted: !!c.detailsSubmitted,
+  requirementsDue: c.requirementsDue || [],
+} : { connected: false, chargesEnabled: false, payoutsEnabled: false, detailsSubmitted: false, requirementsDue: [] };
+
+/* Record a paid invoice from a Checkout session (shared by stripe-confirm
+   and the webhook). Dedupes by payment reference. */
+async function recordInvoicePayment(invoiceId, amountTotalCents, ref) {
+  const inv = await getRecord("invoice", invoiceId);
+  if (!inv) return false;
+  const payments = Array.isArray(inv.payments) ? inv.payments : [];
+  if (ref && !payments.some(pm => pm && String(pm.ref || "") === ref)) {
+    payments.push({ amount: Math.round(Number(amountTotalCents || 0)) / 100, method: "stripe", at: new Date().toISOString(), ref });
+    inv.payments = payments;
+  }
+  const paidSum = payments.reduce((sum, pm) => sum + (Number(pm && pm.amount) || 0), 0);
+  inv.status = paidSum >= Number(inv.total || 0) - 0.005 ? "paid" : "partial";
+  inv.paidAt = Date.now(); inv.paidMethod = "card";
+  await putRecord("invoice", invoiceId, inv);
+  return true;
+}
+
 /* ---------------- main handler ---------------- */
 module.exports = async (req, res) => {
   const url = new URL(req.url, "http://x");
@@ -280,8 +344,15 @@ module.exports = async (req, res) => {
   const id = url.searchParams.get("id") || "";
   const t = url.searchParams.get("t") || "";
   let body = {};
+  let rawBody = "";
   if (req.method === "POST") {
-    try { body = await readBody(req); } catch (e) { return err(res, 400, e.message === "too large" ? "File too large (3MB max)." : "Bad request."); }
+    if (a === "webhook") {
+      // Stripe signature verification needs the exact raw bytes.
+      rawBody = await new Promise(resolve => { const cs = []; req.on("data", c => cs.push(c)); req.on("end", () => resolve(Buffer.concat(cs).toString("utf8"))); req.on("error", () => resolve("")); });
+      try { body = JSON.parse(rawBody || "{}"); } catch (e) { body = {}; }
+    } else {
+      try { body = await readBody(req); } catch (e) { return err(res, 400, e.message === "too large" ? "File too large (3MB max)." : "Bad request."); }
+    }
   }
 
   try {
@@ -456,6 +527,50 @@ module.exports = async (req, res) => {
         });
       }
 
+
+      case "webhook": {
+        const secret = process.env.STRIPE_WEBHOOK_SECRET || "";
+        if (!secret) return err(res, 500, "Webhook not configured.");
+        const sigHeader = String(req.headers["stripe-signature"] || "");
+        const parts = Object.fromEntries(sigHeader.split(",").map(kv => kv.split("=").map(x => x.trim())));
+        const expect = crypto.createHmac("sha256", secret).update(`${parts.t}.${rawBody}`).digest("hex");
+        const given = String(parts.v1 || "");
+        if (!parts.t || given.length !== expect.length || !crypto.timingSafeEqual(Buffer.from(given), Buffer.from(expect))) {
+          return err(res, 400, "Bad signature.");
+        }
+        if (Math.abs(Date.now() / 1000 - Number(parts.t)) > 600) return err(res, 400, "Stale event.");
+        const event = body;
+        // Idempotency: remember processed event ids (capped list).
+        const seenV = await getSetting("stripe:events");
+        const seen = seenV ? JSON.parse(seenV) : [];
+        if (event.id && seen.includes(event.id)) return json(res, 200, { ok: true, duplicate: true });
+        const obj = (event.data && event.data.object) || {};
+        try {
+          if (event.type === "account.updated" && obj.id) {
+            for (const tid of await tenants()) {
+              const c = await tenantConnect(tid);
+              if (c && c.accountId === obj.id) {
+                await setSetting(`t:${tid}:connect`, JSON.stringify(Object.assign({}, c, connectSnapshot(obj))));
+                break;
+              }
+            }
+          } else if (event.type === "checkout.session.completed" && obj.payment_status === "paid" && obj.metadata && obj.metadata.invoiceId) {
+            await recordInvoicePayment(String(obj.metadata.invoiceId), obj.amount_total, String(obj.payment_intent || obj.id || ""));
+          } else if (["charge.dispute.created", "payout.failed"].includes(event.type)) {
+            const acctId = event.account || "";
+            for (const tid of await tenants()) {
+              const c = await tenantConnect(tid);
+              if (c && c.accountId === acctId) {
+                await putRecord("notice", uid(), { tenantId: tid, kind: event.type, at: Date.now(), detail: clip(JSON.stringify(obj).slice(0, 500), 500) });
+                break;
+              }
+            }
+          }
+        } catch (e) { console.error("webhook handle", event.type, e); }
+        if (event.id) { seen.push(event.id); await setSetting("stripe:events", JSON.stringify(seen.slice(-500))); }
+        return json(res, 200, { ok: true });
+      }
+
       case "pay-invoice": {
         // owner (cookie) or portal (token)
         let invoiceId = body.invoiceId, tenantId = null, after = "", cancel = "";
@@ -522,45 +637,41 @@ module.exports = async (req, res) => {
              live verification: with subscription_data present, Stripe
              returned 400 and every payment still 500'd.) */
         });
-        const r = await fetch("https://api.stripe.com/v1/checkout/sessions", { method: "POST", headers: { Authorization: "Bearer " + sk, "Content-Type": "application/x-www-form-urlencoded" }, body: form.toString() });
-        const d = await r.json();
-        if (!r.ok) return err(res, 500, "Payment provider error. Try again shortly.");
-        return json(res, 200, { url: d.url });
+        // Direct charge on the crew's connected account when onboarded;
+        // platform-key fallback until then (money settles with platform).
+        const conn = await tenantConnect(tenantId);
+        const useAccount = conn && conn.accountId && conn.chargesEnabled ? conn.accountId : null;
+        if (useAccount) form.set("metadata[connectAccount]", useAccount);
+        const { ok, data: d } = await stripeFetch("/v1/checkout/sessions", { method: "POST", form, account: useAccount });
+        if (!ok) return err(res, 500, "Payment provider error. Try again shortly.");
+        return json(res, 200, { url: d.url, connected: !!useAccount });
       }
 
       case "stripe-confirm": {
         const sk = process.env.STRIPE_SECRET_KEY;
         if (!sk) return err(res, 500, "Payments not configured.");
-        const r = await fetch("https://api.stripe.com/v1/checkout/sessions/" + encodeURIComponent(String(body.session_id || "")), { headers: { Authorization: "Bearer " + sk } });
-        if (!r.ok) return err(res, 400, "Could not verify that payment.");
-        const d = await r.json();
-        if (d.payment_status !== "paid") return err(res, 400, "Payment not completed.");
-        const invoiceId = d.metadata && d.metadata.invoiceId;
-        if (invoiceId) {
-          const inv = await getRecord("invoice", invoiceId);
-          if (inv) {
-            // Record the card payment in payments[] — the shop UI derives
-            // balance and history from it. Dedupe by payment reference so a
-            // refreshed return page never double-counts.
-            const ref = String(d.payment_intent || d.id || "");
-            const payments = Array.isArray(inv.payments) ? inv.payments : [];
-            if (!payments.some(pm => pm && String(pm.ref || "") === ref)) {
-              payments.push({
-                amount: Math.round(Number(d.amount_total || 0)) / 100,
-                method: "stripe",
-                at: new Date().toISOString(),
-                ref,
-              });
-              inv.payments = payments;
-            }
-            const paidSum = payments.reduce((s, pm) => s + (Number(pm && pm.amount) || 0), 0);
-            inv.status = paidSum >= Number(inv.total || 0) - 0.005 ? "paid" : "partial";
-            inv.paidAt = Date.now(); inv.paidMethod = "card";
-            await putRecord("invoice", invoiceId, inv);
+        const sessionId = encodeURIComponent(String(body.session_id || ""));
+        // Session may live on a crew's connected account or the platform.
+        // Try platform first (subscriptions), then each connected account
+        // is too broad — instead the caller may pass tenantId; fall back to
+        // scanning tenants' connect accounts only if platform lookup 404s.
+        let { ok, data: d } = await stripeFetch("/v1/checkout/sessions/" + sessionId);
+        if (!ok) {
+          for (const tid of await tenants()) {
+            const c = await tenantConnect(tid);
+            if (!c || !c.accountId) continue;
+            const alt = await stripeFetch("/v1/checkout/sessions/" + sessionId, { account: c.accountId });
+            if (alt.ok) { ok = true; d = alt.data; break; }
           }
         }
+        if (!ok) return err(res, 400, "Could not verify that payment.");
+        if (d.payment_status !== "paid") return err(res, 400, "Payment not completed.");
+        const invoiceId = d.metadata && d.metadata.invoiceId;
+        if (invoiceId) await recordInvoicePayment(String(invoiceId), d.amount_total, String(d.payment_intent || d.id || ""));
         const md = d.metadata || {};
-        if (md.tenantId && md.plan) {
+        // Only a subscription-mode session may change billing — an invoice
+        // session must never be able to set a plan via metadata.
+        if (d.mode === "subscription" && md.tenantId && md.plan) {
           const tid = String(md.tenantId);
           const cur = await getSetting(`t:${tid}:billing`);
           const prev = cur ? JSON.parse(cur) : {};
@@ -662,6 +773,13 @@ module.exports = async (req, res) => {
         const auth = await readAuth(req);
         if (!auth && !["state"].includes(a)) return err(res, 401, "Please log in");
         const tenantId = auth ? auth.tenantId : null;
+        const role = auth ? String(auth.role || "owner") : "";
+        const isOwner = role === "owner";
+        const isAdmin = isOwner || role === "admin";
+        const OWNER_ONLY = ["savesettings", "team-add", "team-remove", "subscribe", "billing-portal", "change-password", "export", "connect-start", "connect-refresh", "connect-dashboard", "connect-disconnect"];
+        if (OWNER_ONLY.includes(a) && !isOwner) return err(res, 403, "Only the owner can do that.");
+        if (a === "del" && !isAdmin) return err(res, 403, "Your role can't delete records.");
+        if (a === "save" && ["role", "form", "template"].includes(kind) && !isAdmin) return err(res, 403, "Your role can't edit forms or roles.");
 
         switch (a) {
           case "state": {
@@ -703,6 +821,7 @@ module.exports = async (req, res) => {
               storage: { used, limit: 1_000_000_000 },
               mail: !!process.env.RESEND_API_KEY,
               stripe: { configured: !!process.env.STRIPE_SECRET_KEY },
+              stripeConnect: connectPublic(await tenantConnect(tenantId)),
             });
           }
 
@@ -1120,7 +1239,7 @@ module.exports = async (req, res) => {
             if (!email || password.length < 6) return err(res, 400, "Team member needs an email and a 6+ character password.");
             if (users.some(u => (u.email || "").toLowerCase() === email)) return err(res, 400, "That email is already on the team.");
             const salt = crypto.randomBytes(16).toString("hex");
-            users.push({ id: uid(), name: String(body.name || "").trim(), email, role: String(body.role || "crew"), salt, hash: hashPassword(password, salt), createdAt: Date.now() });
+            users.push({ id: uid(), name: String(body.name || "").trim(), email, role: ["admin", "dispatcher", "crew"].includes(String(body.role || "")) ? String(body.role) : "crew", salt, hash: hashPassword(password, salt), createdAt: Date.now() });
             await setSetting(`t:${tenantId}:users`, JSON.stringify(users));
             return json(res, 200, { ok: true });
           }
@@ -1130,6 +1249,74 @@ module.exports = async (req, res) => {
             let users = usersV ? JSON.parse(usersV) : [];
             users = users.filter(u => u.id !== String(body.userId || ""));
             await setSetting(`t:${tenantId}:users`, JSON.stringify(users));
+            return json(res, 200, { ok: true });
+          }
+
+
+          case "connect-status": {
+            if (isDemoTenant(tenantId)) return json(res, 200, { connected: false, demo: true });
+            const snap = await refreshConnect(tenantId).catch(() => tenantConnect(tenantId));
+            return json(res, 200, connectPublic(snap));
+          }
+
+          case "connect-start": {
+            if (isDemoTenant(tenantId)) return err(res, 400, "Card setup is simulated in the demo.");
+            if (!process.env.STRIPE_SECRET_KEY) return err(res, 500, "Payments are not connected on the server yet.");
+            let conn = await tenantConnect(tenantId);
+            if (!conn || !conn.accountId) {
+              const biz = await tenantBusiness(tenantId);
+              const form = new URLSearchParams({
+                type: "express", country: "US",
+                email: String(biz.email || ""),
+                "capabilities[card_payments][requested]": "true",
+                "capabilities[transfers][requested]": "true",
+                "business_profile[name]": String(biz.name || ""),
+                "metadata[tenantId]": tenantId,
+              });
+              if (["individual", "company"].includes(String(body.businessType || ""))) form.set("business_type", String(body.businessType));
+              const { ok, data } = await stripeFetch("/v1/accounts", { method: "POST", form });
+              if (!ok) return err(res, 500, "Stripe could not start setup. Connect may not be enabled on the platform account yet.");
+              conn = { accountId: data.id, chargesEnabled: false, payoutsEnabled: false, detailsSubmitted: false, requirementsDue: [], createdAt: Date.now() };
+              await setSetting(`t:${tenantId}:connect`, JSON.stringify(conn));
+            }
+            const origin = baseUrl(req);
+            const linkForm = new URLSearchParams({
+              account: conn.accountId, type: "account_onboarding",
+              refresh_url: `${origin}/settings?connect=refresh`,
+              return_url: `${origin}/settings?connect=ok`,
+            });
+            const { ok, data } = await stripeFetch("/v1/account_links", { method: "POST", form: linkForm });
+            if (!ok || !data.url) return err(res, 500, "Stripe could not create the setup link.");
+            return json(res, 200, { url: data.url });
+          }
+
+          case "connect-refresh": {
+            if (isDemoTenant(tenantId)) return err(res, 400, "Card setup is simulated in the demo.");
+            const conn = await tenantConnect(tenantId);
+            if (!conn || !conn.accountId) return err(res, 400, "No card setup started yet.");
+            const origin = baseUrl(req);
+            const linkForm = new URLSearchParams({
+              account: conn.accountId,
+              type: conn.detailsSubmitted ? "account_update" : "account_onboarding",
+              refresh_url: `${origin}/settings?connect=refresh`,
+              return_url: `${origin}/settings?connect=ok`,
+            });
+            const { ok, data } = await stripeFetch("/v1/account_links", { method: "POST", form: linkForm });
+            if (!ok || !data.url) return err(res, 500, "Stripe could not create the setup link.");
+            return json(res, 200, { url: data.url });
+          }
+
+          case "connect-dashboard": {
+            const conn = await tenantConnect(tenantId);
+            if (!conn || !conn.accountId) return err(res, 400, "No card setup started yet.");
+            const { ok, data } = await stripeFetch(`/v1/accounts/${encodeURIComponent(conn.accountId)}/login_links`, { method: "POST", form: new URLSearchParams() });
+            if (!ok || !data.url) return err(res, 500, "Stripe dashboard link unavailable until setup is finished.");
+            return json(res, 200, { url: data.url });
+          }
+
+          case "connect-disconnect": {
+            // Unlink only; the Stripe account itself keeps existing.
+            await delSetting(`t:${tenantId}:connect`);
             return json(res, 200, { ok: true });
           }
 

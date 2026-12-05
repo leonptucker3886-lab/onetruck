@@ -30,6 +30,7 @@ export interface ApiState {
   limits?: unknown
   mail?: boolean
   stripe?: { configured?: boolean }
+  stripeConnect?: { connected?: boolean; chargesEnabled?: boolean; payoutsEnabled?: boolean; detailsSubmitted?: boolean; requirementsDue?: string[] }
   customers?: Record<string, unknown>[]
   jobs?: Record<string, unknown>[]
   estimates?: Record<string, unknown>[]
@@ -59,6 +60,7 @@ export interface LiveMeta {
   limits: unknown
   mail: boolean
   stripeConfigured: boolean
+  stripeConnect: { connected: boolean; chargesEnabled: boolean; payoutsEnabled: boolean; detailsSubmitted: boolean; requirementsDue: string[] }
 }
 
 const str = (v: unknown, d = ''): string => (v === undefined || v === null ? d : String(v))

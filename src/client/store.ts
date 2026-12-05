@@ -174,6 +174,13 @@ class Store {
       limits: apiStateData.limits,
       mail: !!apiStateData.mail,
       stripeConfigured: !!apiStateData.stripe?.configured,
+      stripeConnect: {
+        connected: !!apiStateData.stripeConnect?.connected,
+        chargesEnabled: !!apiStateData.stripeConnect?.chargesEnabled,
+        payoutsEnabled: !!apiStateData.stripeConnect?.payoutsEnabled,
+        detailsSubmitted: !!apiStateData.stripeConnect?.detailsSubmitted,
+        requirementsDue: apiStateData.stripeConnect?.requirementsDue ?? [],
+      },
     }
     if (loginUser?.id) {
       try {

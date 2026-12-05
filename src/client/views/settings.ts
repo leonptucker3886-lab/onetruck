@@ -22,6 +22,20 @@ const csvEsc = (value: unknown): string => {
 
 const toCSV = (rows: unknown[][]): string => rows.map((row) => row.map(csvEsc).join(',')).join('\n')
 
+
+const REQ_LABELS: Record<string, string> = {
+  'external_account': 'your bank account',
+  'individual.dob.day': 'the owner\'s date of birth',
+  'individual.dob.month': 'the owner\'s date of birth',
+  'individual.dob.year': 'the owner\'s date of birth',
+  'individual.id_number': 'the owner\'s SSN or tax ID',
+  'individual.verification.document': 'a photo ID',
+  'business_profile.url': 'your business website or description',
+  'business_profile.mcc': 'what kind of work you do',
+  'tos_acceptance.date': 'accepting Stripe\'s terms',
+}
+const reqLabel = (code: string): string => REQ_LABELS[code] ?? code.replace(/[._]/g, ' ')
+
 export function settingsView(): HTMLElement {
   const s = store.state
   const company = textInput(s.settings.companyName)
@@ -137,6 +151,41 @@ export function settingsView(): HTMLElement {
             ),
             h('p', { class: 'fine' }, 'Billing runs through Stripe. Renewal dates and invoices live in the Stripe billing portal.'),
           )
+        : null,
+
+      store.isLive
+        ? (() => {
+            const conn = store.meta?.stripeConnect
+            const goConnect = async (action: string): Promise<void> => {
+              try {
+                const res = await apiRaw<{ url?: string }>(action, { body: {} })
+                if (res.url) window.location.href = res.url
+                else toast('Stripe did not return a setup link.', 'warn')
+              } catch (e) {
+                toast(e instanceof Error ? e.message : 'Card setup is not available right now.', 'warn')
+              }
+            }
+            const due = [...new Set((conn?.requirementsDue ?? []).map(reqLabel))]
+            return h(
+              'section',
+              { class: 'panel' },
+              h('div', { class: 'panel-head' }, h('h2', null, 'Get paid by card'), badge(conn?.chargesEnabled ? 'On' : conn?.connected ? 'Almost there' : 'Not set up', conn?.chargesEnabled ? 'ok' : 'neutral')),
+              conn?.chargesEnabled
+                ? h('p', { class: 'muted small' }, 'Card payments are on. Customers pay from their portal link or in person, and the money goes to your bank in about 2 days. Stripe takes about 2.9% + 30¢; we add nothing on top.')
+                : conn?.connected
+                  ? h('p', { class: 'muted small' }, due.length ? `Stripe still needs: ${due.join(', ')}.` : 'Stripe is reviewing your details. This usually finishes on its own — check back shortly.')
+                  : h('p', { class: 'muted small' }, 'Customers can\'t pay you by card yet. Connect Stripe — about 5 minutes, guided by Stripe. It will ask for your business details and your bank account. No keys, nothing to copy.'),
+              h(
+                'div',
+                { class: 'button-stack' },
+                conn?.chargesEnabled
+                  ? h('button', { class: 'btn btn-ghost', type: 'button', onclick: () => void goConnect('connect-dashboard') }, 'Open Stripe dashboard')
+                  : conn?.connected
+                    ? h('button', { class: 'btn btn-primary', type: 'button', onclick: () => void goConnect('connect-refresh') }, 'Finish card setup')
+                    : h('button', { class: 'btn btn-primary', type: 'button', onclick: () => void goConnect('connect-start') }, 'Set up card payments'),
+              ),
+            )
+          })()
         : null,
       h(
         'section',

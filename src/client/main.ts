@@ -160,6 +160,19 @@ if (portalMatch) {
       location.hash = '#/app/invoices'
       void render(true)
     })()
+  } else if (qs.get('connect')) {
+    // Returning from Stripe Connect onboarding: refresh status, land in Settings.
+    history.replaceState(null, '', location.pathname)
+    void (async () => {
+      try {
+        const st = await api<{ chargesEnabled?: boolean; connected?: boolean }>('connect-status', { body: {} })
+        toast(st.chargesEnabled ? 'Card payments are on — money goes to your bank.' : st.connected ? 'Almost there — Stripe still needs a thing or two. See Settings.' : 'Card setup not finished yet.')
+      } catch {
+        toast('Could not check card setup status yet.', 'warn')
+      }
+      location.hash = '#/app/settings'
+      void render(true)
+    })()
   } else if (qs.get('canceled')) {
     history.replaceState(null, '', location.pathname)
     toast('Checkout canceled — no charge was made.', 'warn')
