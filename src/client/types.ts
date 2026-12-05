@@ -16,6 +16,8 @@ export type Permission =
   | 'view.team'
   | 'edit.team'
   | 'view.reports'
+  | 'view.proof'
+  | 'view.reviews'
   | 'manage.settings'
   | 'view.portal'
   | 'complete.job'
@@ -38,6 +40,8 @@ export const ALL_PERMISSIONS: { id: Permission; label: string }[] = [
   { id: 'view.team', label: 'See team' },
   { id: 'edit.team', label: 'Manage team' },
   { id: 'view.reports', label: 'See reports' },
+  { id: 'view.proof', label: 'Proofline photo reports' },
+  { id: 'view.reviews', label: 'Reviewline review requests' },
   { id: 'manage.settings', label: 'Company settings' },
   { id: 'view.portal', label: 'Open customer portal' },
   { id: 'complete.job', label: 'Close out jobs' },
@@ -198,6 +202,51 @@ export interface FormSubmission {
   values: Record<string, string>
 }
 
+/** Proofline: one before/after photo pair. Photos are downscaled JPEG data URLs. */
+export interface ProofPair {
+  id: string
+  label: string
+  before: string
+  after: string
+  beforeAt: string
+  afterAt: string
+  note: string
+}
+
+export interface ProofReport {
+  id: string
+  customerId: string
+  jobId: string | null
+  title: string
+  notes: string
+  pairs: ProofPair[]
+  createdAt: string
+  updatedAt: string
+  sentAt: string
+}
+
+export type ReviewTrigger = 'manual' | 'invoice-paid' | 'job-complete'
+
+export interface ReviewRequest {
+  id: string
+  customerId: string
+  invoiceId: string | null
+  jobId: string | null
+  at: string
+  status: 'sent' | 'failed' | 'demo'
+  via: string
+  trigger: ReviewTrigger
+}
+
+export interface ReviewSettings {
+  link: string
+  auto: boolean
+  template: string
+}
+
+export const DEFAULT_REVIEW_TEMPLATE =
+  'Thanks for choosing {business}, {customer}! Would you leave us a quick Google review? It helps a small crew more than you know: {link}'
+
 export interface Settings {
   companyName: string
   tagline: string
@@ -225,6 +274,9 @@ export interface State {
   requests: LLRequest[]
   reports: LLReport[]
   templates: LLTemplate[]
+  proofReports: ProofReport[]
+  reviewRequests: ReviewRequest[]
+  reviewSettings: ReviewSettings
 }
 
 /** Live-only data from the Ledgerline backend, stored as received. */

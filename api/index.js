@@ -165,6 +165,8 @@ const ENTITLEMENTS = plan => ({
   cardPayments: plan === "good" || plan === "better" || plan === "best",
   emailReminders: plan === "good" || plan === "better" || plan === "best",
   reviewRequests: plan === "good" || plan === "better" || plan === "best",
+  proofline: plan === "good" || plan === "better" || plan === "best",
+  reviewline: plan === "good" || plan === "better" || plan === "best",
   portal: plan === "better" || plan === "best",
   api: plan !== "good" && plan !== "free",
   reports: plan === "better" || plan === "best",
@@ -213,6 +215,66 @@ async function freeLimitError(tenantId, kind, isNew) {
     if (made >= FREE_LIMITS.docsPerMonth) return `That is ${FREE_LIMITS.docsPerMonth} documents this month on the free plan. Subscribe to keep sending.`;
   }
   return null;
+}
+
+/* Proofline/Reviewline are included with paid plans. Mirrors freeLimitError:
+   billing off (or the demo tenant) means everything is on; paid/founders and
+   an active trial pass; free-after-trial is locked. Returns a message or null. */
+async function paidFeatureError(tenantId, label) {
+  if (!BILLING_ENABLED || isDemoTenant(tenantId)) return null;
+  if (isPaidPlan(await tenantBilling(tenantId))) return null;
+  if (trialActive(await tenantTrial(tenantId))) return null;
+  return `${label} is included with a paid plan. Founders pricing is $15/mo billed annually — subscribe in Settings to turn it on.`;
+}
+
+/* Send one Reviewline request email and log it as a reviewRequest record.
+   Auto triggers dedupe: same invoice/job already asked, or the same customer
+   auto-asked within 3 days, returns { skipped: true } and sends nothing. */
+async function sendReviewRequest(tenantId, cust, opts) {
+  const o = opts || {};
+  const trigger = ["manual", "invoice-paid", "job-complete"].includes(o.trigger) ? o.trigger : "manual";
+  const locked = await paidFeatureError(tenantId, "Reviewline");
+  if (locked) return { error: locked, code: 402 };
+  if (trigger !== "manual") {
+    const rows = await listRecords("reviewRequest", tenantId);
+    const asked = rows.map(withId).some(r =>
+      (r.status === "sent" || r.status === "demo") &&
+      ((o.invoiceId && r.invoiceId === o.invoiceId) ||
+        (o.jobId && r.jobId === o.jobId) ||
+        (r.customerId === cust.id && r.trigger !== "manual" && Date.now() - new Date(r.at || 0).getTime() < 3 * 86400000)));
+    if (asked) return { skipped: true };
+  }
+  const reviewsV = await getSetting(`t:${tenantId}:reviews`);
+  const reviews = reviewsV ? JSON.parse(reviewsV) : {};
+  const business = await tenantBusiness(tenantId);
+  const link = String(reviews.link || "").trim();
+  const template = String(reviews.template || "").trim() ||
+    "Thanks for choosing {business}, {customer}! Would you leave us a quick Google review? It helps a small crew more than you know: {link}";
+  const message = template
+    .replaceAll("{customer}", cust.name || "there")
+    .replaceAll("{business}", business.name || "us")
+    .replaceAll("{link}", link)
+    .trim();
+  if (!cust.email || !process.env.RESEND_API_KEY) {
+    return { error: "No way to reach this customer — add an email address and connect email in Settings.", code: 500, contact: business };
+  }
+  const mail = brandedEmail({ businessName: business.name, heading: `How did we do, ${cust.name}?`,
+    paragraphs: [message],
+    ctaLabel: link ? "Leave a review" : "", ctaUrl: link });
+  const ok = await sendEmail(cust.email, `How did we do, ${cust.name}?`, mail.html, { text: mail.text, replyTo: business.email });
+  if (!ok) return { error: "The review email could not be delivered.", code: 502 };
+  const entry = {
+    customerId: cust.id,
+    invoiceId: o.invoiceId ? String(o.invoiceId) : null,
+    jobId: o.jobId ? String(o.jobId) : null,
+    at: new Date().toISOString(),
+    status: "sent",
+    via: "email",
+    trigger,
+  };
+  const entryId = uid();
+  await putRecord("reviewRequest", entryId, Object.assign({ tenantId }, entry));
+  return { ok: true, via: ["email"], request: Object.assign({ id: entryId }, entry) };
 }
 
 /* Daily job (Vercel cron): nudge before a trial ends, then once when it does. */
@@ -330,6 +392,7 @@ async function sendEmail(to, subject, html, opts) {
     const payload = { from: mailFrom(), to: [to], subject, html };
     if (o.text) payload.text = o.text;
     if (o.replyTo && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(o.replyTo).trim())) payload.reply_to = String(o.replyTo).trim();
+    if (Array.isArray(o.attachments) && o.attachments.length) payload.attachments = o.attachments;
     const r = await fetch("https://api.resend.com/emails", {
       method: "POST",
       headers: { Authorization: "Bearer " + key, "Content-Type": "application/json" },
@@ -402,10 +465,25 @@ async function recordInvoicePayment(invoiceId, amountTotalCents, ref) {
     payments.push({ amount: Math.round(Number(amountTotalCents || 0)) / 100, method: "stripe", at: new Date().toISOString(), ref });
     inv.payments = payments;
   }
+  const wasPaid = inv.status === "paid";
   const paidSum = payments.reduce((sum, pm) => sum + (Number(pm && pm.amount) || 0), 0);
   inv.status = paidSum >= Number(inv.total || 0) - 0.005 ? "paid" : "partial";
   inv.paidAt = Date.now(); inv.paidMethod = "card";
   await putRecord("invoice", invoiceId, inv);
+  /* Reviewline autopilot: a card payment that settles the invoice asks for a
+     review, if the owner turned autopilot on. Never blocks payment recording. */
+  if (inv.status === "paid" && !wasPaid && inv.tenantId && !isDemoTenant(inv.tenantId)) {
+    try {
+      const reviewsV = await getSetting(`t:${inv.tenantId}:reviews`);
+      const reviews = reviewsV ? JSON.parse(reviewsV) : {};
+      if (reviews.auto) {
+        const cust = await getRecord("customer", inv.customerId);
+        if (cust && cust.tenantId === inv.tenantId) {
+          await sendReviewRequest(inv.tenantId, cust, { trigger: "invoice-paid", invoiceId: inv.id, jobId: inv.jobId || null });
+        }
+      }
+    } catch (e) { console.error("review autopilot failed", e && e.message); }
+  }
   return true;
 }
 
@@ -899,10 +977,11 @@ module.exports = async (req, res) => {
             billing.billingEnabled = BILLING_ENABLED;
             const trial = await tenantTrial(tenantId);
             if (trial) billing.trial = { endsAt: trial.endsAt, active: trialActive(trial) };
-            const [customers, jobs, estimates, invoices, requests, reports, templates, catalog, forms, submissions, roles] = await Promise.all([
+            const [customers, jobs, estimates, invoices, requests, reports, templates, catalog, forms, submissions, roles, proofReports, reviewRequests] = await Promise.all([
               listRecords("customer", tenantId), listRecords("job", tenantId), listRecords("estimate", tenantId), listRecords("invoice", tenantId), listRecords("request", tenantId),
               listRecords("report", tenantId), listRecords("template", tenantId),
               listRecords("catalog", tenantId), listRecords("form", tenantId), listRecords("submission", tenantId), listRecords("role", tenantId),
+              listRecords("proofReport", tenantId), listRecords("reviewRequest", tenantId),
             ]);
             const fileRows = await sql("SELECT COALESCE(SUM((data->>'size')::bigint),0) AS used FROM records WHERE kind='file' AND data->>'tenantId'=$1", [tenantId]);
             const used = Number((fileRows[0] || {}).used || 0);
@@ -921,6 +1000,8 @@ module.exports = async (req, res) => {
               reports: reports.map(withId).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0)),
               templates: templates.map(withId).sort((a, b) => String(a.name || "").localeCompare(String(b.name || ""))),
               catalog: catalog.map(withId),
+              proofReports: proofReports.map(withId).sort((a, b) => String(b.createdAt || "").localeCompare(String(a.createdAt || ""))),
+              reviewRequests: reviewRequests.map(withId).sort((a, b) => String(b.at || "").localeCompare(String(a.at || ""))),
               forms: forms.map(withId),
               submissions: submissions.map(withId),
               roles: roles.map(withId),
@@ -1163,6 +1244,72 @@ module.exports = async (req, res) => {
               await putRecord("role", b.id || uid(), r);
               return json(res, 200, { ok: true });
             }
+            if (kind === "proofReport") {
+              const locked = await paidFeatureError(tenantId, "Proofline");
+              if (locked) return err(res, 402, locked);
+              const cust = await getRecord("customer", String(b.customerId || ""));
+              if (!cust || cust.tenantId !== tenantId) return err(res, 404, "Customer not found.");
+              let jobId = b.jobId ? String(b.jobId) : null;
+              if (jobId) {
+                const job = await getRecord("job", jobId);
+                if (!job || job.tenantId !== tenantId) return err(res, 404, "Job not found.");
+              }
+              const rep = b.id ? (await getRecord("proofReport", b.id) || { tenantId, createdAt: new Date(now).toISOString() }) : { tenantId, createdAt: new Date(now).toISOString() };
+              if (rep.tenantId !== tenantId) return err(res, 404, "Photo report not found.");
+              const photoOk = v => v === "" || (typeof v === "string" && v.length <= 700000 &&
+                /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(v) ||
+                (typeof v === "string" && v.length <= 700000 && /^data:image\/svg\+xml;utf8,/.test(v)));
+              const pairsIn = Array.isArray(b.pairs) ? b.pairs.slice(0, 12) : [];
+              let totalChars = 0;
+              const pairs = [];
+              for (let i = 0; i < pairsIn.length; i++) {
+                const pr = pairsIn[i] || {};
+                const before = typeof pr.before === "string" ? pr.before : "";
+                const after = typeof pr.after === "string" ? pr.after : "";
+                if (!photoOk(before) || !photoOk(after)) return err(res, 400, "A photo in this report is not a supported image or is too large.");
+                totalChars += before.length + after.length;
+                pairs.push({
+                  id: clip(pr.id, 40) || ("pp" + (i + 1)),
+                  label: clip(pr.label, 160),
+                  before, after,
+                  beforeAt: clip(pr.beforeAt, 40),
+                  afterAt: clip(pr.afterAt, 40),
+                  note: clip(pr.note, 2000),
+                });
+              }
+              if (totalChars > 3200000) return err(res, 400, "This report has too much photo data (about 2.4MB max). Remove a pair or a photo.");
+              Object.assign(rep, {
+                customerId: cust.id,
+                jobId,
+                title: clip(b.title, 200) || "Photo report",
+                notes: clip(b.notes, 4000),
+                pairs,
+                createdAt: clip(b.createdAt, 40) || rep.createdAt,
+                updatedAt: new Date(now).toISOString(),
+                sentAt: clip(b.sentAt, 40),
+              });
+              await putRecord("proofReport", b.id || uid(), rep);
+              return json(res, 200, { ok: true });
+            }
+            if (kind === "reviewRequest") {
+              const locked = await paidFeatureError(tenantId, "Reviewline");
+              if (locked) return err(res, 402, locked);
+              const cust = await getRecord("customer", String(b.customerId || ""));
+              if (!cust || cust.tenantId !== tenantId) return err(res, 404, "Customer not found.");
+              const entry = b.id ? (await getRecord("reviewRequest", b.id) || { tenantId }) : { tenantId };
+              if (entry.tenantId !== tenantId) return err(res, 404, "Review request not found.");
+              Object.assign(entry, {
+                customerId: cust.id,
+                invoiceId: b.invoiceId ? clip(b.invoiceId, 80) : null,
+                jobId: b.jobId ? clip(b.jobId, 80) : null,
+                at: clip(b.at, 40) || new Date(now).toISOString(),
+                status: ["sent", "failed", "demo"].includes(b.status) ? b.status : "sent",
+                via: clip(b.via, 60) || "email",
+                trigger: ["manual", "invoice-paid", "job-complete"].includes(b.trigger) ? b.trigger : "manual",
+              });
+              await putRecord("reviewRequest", b.id || uid(), entry);
+              return json(res, 200, { ok: true });
+            }
             return err(res, 400, "Unknown kind.");
           }
 
@@ -1257,20 +1404,57 @@ module.exports = async (req, res) => {
             const cust = await getRecord("customer", String(body.customerId || ""));
             if (!cust || cust.tenantId !== tenantId) return err(res, 404, "Customer not found.");
             if (isDemoTenant(tenantId)) return json(res, 200, { ok: true, via: ["demo mode (nothing was actually sent)"] });
-            const reviewsV = await getSetting(`t:${tenantId}:reviews`);
-            const reviews = reviewsV ? JSON.parse(reviewsV) : {};
+            const result = await sendReviewRequest(tenantId, cust, {
+              trigger: body.trigger, invoiceId: body.invoiceId || null, jobId: body.jobId || null,
+            });
+            if (result.error) return err(res, result.code || 500, result.error, result.contact ? { contact: result.contact } : undefined);
+            return json(res, 200, result);
+          }
+
+          case "send-proof": {
+            const locked = await paidFeatureError(tenantId, "Proofline");
+            if (locked) return err(res, 402, locked);
+            const rep = await getRecord("proofReport", String(body.proofReportId || ""));
+            if (!rep || rep.tenantId !== tenantId) return err(res, 404, "Photo report not found.");
+            const cust = await getRecord("customer", rep.customerId);
+            if (!cust || cust.tenantId !== tenantId) return err(res, 404, "Customer not found.");
+            if (!cust.email) return err(res, 400, "This customer has no email address on file.");
+            if (isDemoTenant(tenantId)) return json(res, 200, { ok: true, emailed: false, demo: true });
             const business = await tenantBusiness(tenantId);
-            const link = reviews.link || "";
-            const via = [];
-            if (cust.email && process.env.RESEND_API_KEY) {
-              const mail = brandedEmail({ businessName: business.name, heading: `How did we do, ${cust.name}?`,
-                paragraphs: [link ? `Thanks for choosing ${business.name || "us"}! Would you leave us a quick review? It helps a small crew more than you know.` : `Thanks for choosing ${business.name || "us"}!`],
-                ctaLabel: link ? "Leave a review" : "", ctaUrl: link });
-              const ok = await sendEmail(cust.email, `How did we do, ${cust.name}?`, mail.html, { text: mail.text, replyTo: business.email });
-              if (ok) via.push("email");
+            const pairs = Array.isArray(rep.pairs) ? rep.pairs : [];
+            const attachments = [];
+            let attachChars = 0;
+            pairs.forEach((pair, i) => {
+              for (const side of ["before", "after"]) {
+                const m = /^data:image\/(jpeg|png|webp);base64,([A-Za-z0-9+/=]+)$/.exec(String(pair[side] || ""));
+                if (!m || attachChars + m[2].length > 4000000) continue;
+                attachChars += m[2].length;
+                attachments.push({
+                  filename: `${side}-${i + 1}.${m[1] === "jpeg" ? "jpg" : m[1]}`,
+                  content: m[2],
+                });
+              }
+            });
+            const pairLines = pairs.map((pair, i) =>
+              `${pair.label || "Before & after " + (i + 1)}${pair.note ? " — " + pair.note : ""}`);
+            const link = `${baseUrl(req)}/p/${cust.portalToken}`;
+            const mail = brandedEmail({ businessName: business.name,
+              heading: rep.title || "Your before-and-after photo report",
+              paragraphs: [
+                `Hi ${cust.name} — here is the photo proof from ${business.name || "your crew"}. ` +
+                  (attachments.length ? "The before-and-after photos are attached to this email." : ""),
+                rep.notes || "",
+                ...pairLines,
+              ],
+              ctaLabel: "Open your customer portal", ctaUrl: link });
+            const emailed = await sendEmail(cust.email,
+              `${business.name || "Your contractor"} sent your photo report`,
+              mail.html, { text: mail.text, replyTo: business.email, attachments });
+            if (emailed) {
+              rep.sentAt = new Date().toISOString();
+              await putRecord("proofReport", rep.id, rep);
             }
-            if (!via.length) return err(res, 500, "No way to reach this customer — add an email address and connect email in Settings.", { contact: business });
-            return json(res, 200, { ok: true, via });
+            return json(res, 200, { ok: true, emailed: !!emailed, attached: attachments.length });
           }
 
           case "schedule": {
@@ -1325,7 +1509,11 @@ module.exports = async (req, res) => {
             if (b.style) await setSetting(`t:${tenantId}:docstyle`, JSON.stringify({ template: b.style.template || "classic", accent: b.style.accent || "" }));
             if (b.reviews) {
               const cur = await getSetting(`t:${tenantId}:reviews`);
-              await setSetting(`t:${tenantId}:reviews`, JSON.stringify(Object.assign(cur ? JSON.parse(cur) : {}, { link: String(b.reviews.link || "").trim() })));
+              const next = Object.assign(cur ? JSON.parse(cur) : {}, {});
+              if (b.reviews.link !== undefined) next.link = String(b.reviews.link || "").trim().slice(0, 500);
+              if (b.reviews.auto !== undefined) next.auto = !!b.reviews.auto;
+              if (b.reviews.template !== undefined) next.template = String(b.reviews.template || "").trim().slice(0, 1000);
+              await setSetting(`t:${tenantId}:reviews`, JSON.stringify(next));
             }
             if (b.reminders) await setSetting(`t:${tenantId}:reminders`, JSON.stringify({
               email24h: !!b.reminders.email24h, email2h: !!b.reminders.email2h,

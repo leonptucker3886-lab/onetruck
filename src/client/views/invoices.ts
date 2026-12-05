@@ -21,6 +21,7 @@ import { addDaysISO } from '../ui.ts'
 import { custName, custOf, invBadge, invoiceIsOverdue, lineFromItem, totalsBlock } from './common.ts'
 import { discountMenu, lineTable, notesBlock, openCustomLine, openItemPicker } from './lines.ts'
 import { nextNumber } from './estimates.ts'
+import { maybeAutoReview, requestReview } from './reviews.ts'
 
 const METHOD_LABEL: Record<PaymentMethod, string> = {
   stripe: 'Card · Stripe',
@@ -147,6 +148,8 @@ export function openPaymentGate(invoice: Invoice): void {
           }
           return
         }
+        const wasPaid = invoice.status === 'paid'
+        let nowPaid = false
         store.update((s) => {
           const found = s.invoices.find((i) => i.id === invoice.id)
           if (!found) return
@@ -158,8 +161,12 @@ export function openPaymentGate(invoice: Invoice): void {
             ref: ref.value.trim() || `${method}_${Math.random().toString(36).slice(2, 8)}`,
           })
           found.status = invoiceBalance(found) <= 0.01 ? 'paid' : 'partial'
+          nowPaid = found.status === 'paid'
         })
         toast(`${money(value)} recorded via ${METHOD_LABEL[method]}`)
+        if (nowPaid && !wasPaid) {
+          maybeAutoReview(invoice.customerId, 'invoice-paid', { invoiceId: invoice.id, jobId: invoice.jobId })
+        }
         closeModal()
       },
     },
@@ -270,6 +277,13 @@ function invoiceEditor(invoice: Invoice): HTMLElement {
           : null,
         canEdit && invoice.status === 'draft'
           ? h('button', { class: 'btn btn-ghost btn-sm', type: 'button', onclick: () => { mutate((i) => { i.status = 'sent' }); toast('Invoice marked sent') } }, 'Mark sent')
+          : null,
+        invoice.status === 'paid' && store.can('view.reviews') && customer?.email
+          ? h('button', {
+              class: 'btn btn-ghost btn-sm',
+              type: 'button',
+              onclick: () => void requestReview(invoice.customerId, 'manual', { invoiceId: invoice.id, jobId: invoice.jobId }),
+            }, icon('star', 15), 'Request review')
           : null,
       ),
     ),

@@ -19,7 +19,7 @@ const PERMISSION_GROUPS: { title: string; ids: Permission[] }[] = [
   { title: 'Money', ids: ['view.invoices', 'edit.invoices', 'record.payment', 'view.estimates', 'edit.estimates'] },
   { title: 'People & work', ids: ['view.customers', 'edit.customers', 'view.schedule', 'edit.schedule', 'complete.job', 'view.team', 'edit.team'] },
   { title: 'Catalog & forms', ids: ['view.catalog', 'edit.catalog', 'view.forms', 'edit.forms'] },
-  { title: 'Company', ids: ['view.dashboard', 'view.reports', 'view.portal', 'manage.settings'] },
+  { title: 'Company', ids: ['view.dashboard', 'view.reports', 'view.proof', 'view.reviews', 'view.portal', 'manage.settings'] },
 ]
 
 export function openRoleForm(existing?: Role): void {

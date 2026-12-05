@@ -100,6 +100,7 @@ const ICONS: Record<string, string> = {
   clock: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18Zm0-13v5l3 2',
   edit: 'M4 20h4L20 8l-4-4L4 16v4Z',
   trash: 'M4 7h16M9 7V4h6v3m-8 0 1 13h8l1-13',
+  star: 'm12 3 2.7 5.6 6.1.8-4.4 4.3 1 6.1-5.4-2.9-5.4 2.9 1-6.1L3.2 9.4l6.1-.8L12 3Z',
 }
 
 export function icon(name: keyof typeof ICONS | string, size = 18): SVGSVGElement {

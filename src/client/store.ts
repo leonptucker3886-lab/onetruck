@@ -8,7 +8,8 @@ import {
   type LiveMeta,
   type TeamUser,
 } from './live.ts'
-import { createInitialState } from './seed.ts'
+import { createInitialState, withLinePermissions } from './seed.ts'
+import { DEFAULT_REVIEW_TEMPLATE } from './types.ts'
 import type { Permission, Role, State, User } from './types.ts'
 import { toast } from './ui.ts'
 
@@ -24,6 +25,8 @@ export type Section =
   | 'invoices'
   | 'catalog'
   | 'forms'
+  | 'proof'
+  | 'reviews'
   | 'reports'
   | 'team'
   | 'settings'
@@ -35,6 +38,7 @@ export interface UIState {
   estimateId: string | null
   invoiceId: string | null
   jobId: string | null
+  proofId: string | null
   search: string
   boardTech: string
   crmTab: 'customers' | 'board' | 'inbox'
@@ -48,6 +52,7 @@ const freshUI = (): UIState => ({
   estimateId: null,
   invoiceId: null,
   jobId: null,
+  proofId: null,
   search: '',
   boardTech: '',
   crmTab: 'customers',
@@ -55,7 +60,7 @@ const freshUI = (): UIState => ({
   portalTab: 'overview',
 })
 
-const SYNC_COLLECTIONS = ['customers', 'jobs', 'estimates', 'invoices', 'catalog', 'forms', 'submissions', 'roles'] as const
+const SYNC_COLLECTIONS = ['customers', 'jobs', 'estimates', 'invoices', 'catalog', 'forms', 'submissions', 'roles', 'proofReports', 'reviewRequests'] as const
 
 /**
  * The API's save/del actions take a SINGULAR kind (customer, job, estimate,
@@ -72,6 +77,8 @@ const API_KIND: Record<(typeof SYNC_COLLECTIONS)[number], string> = {
   forms: 'form',
   submissions: 'submission',
   roles: 'role',
+  proofReports: 'proofReport',
+  reviewRequests: 'reviewRequest',
 }
 
 class Store {
@@ -98,6 +105,10 @@ class Store {
           parsed.requests = Array.isArray(parsed.requests) ? parsed.requests : []
           parsed.reports = Array.isArray(parsed.reports) ? parsed.reports : []
           parsed.templates = Array.isArray(parsed.templates) ? parsed.templates : []
+          parsed.proofReports = Array.isArray(parsed.proofReports) ? parsed.proofReports : []
+          parsed.reviewRequests = Array.isArray(parsed.reviewRequests) ? parsed.reviewRequests : []
+          parsed.reviewSettings = parsed.reviewSettings ?? { link: '', auto: false, template: DEFAULT_REVIEW_TEMPLATE }
+          parsed.roles = withLinePermissions(Array.isArray(parsed.roles) ? parsed.roles : [])
           return parsed
         }
       }
@@ -109,6 +120,30 @@ class Store {
 
   get isLive(): boolean {
     return this.mode === 'live'
+  }
+
+  /**
+   * Proofline/Reviewline are included with paid plans. Demo always works
+   * (it is the sales demo). Live: paid/founders or an active trial works;
+   * while BILLING_ENABLED is off on the server everything is on, matching
+   * freeLimitError in api/index.js. Free plan after trial = locked.
+   */
+  get paidAccess(): { allowed: boolean; demo: boolean; trial: boolean } {
+    if (this.mode === 'demo') return { allowed: true, demo: true, trial: false }
+    const billing = (this.meta?.billing ?? {}) as Record<string, unknown>
+    if (billing.billingEnabled === false || billing.billingEnabled === undefined) {
+      return { allowed: true, demo: false, trial: false }
+    }
+    const plan = String(billing.plan ?? 'free')
+    const status = String(billing.status ?? 'free')
+    if (['good', 'better', 'best'].includes(plan) && status === 'active') {
+      return { allowed: true, demo: false, trial: false }
+    }
+    const trial = (billing.trial ?? null) as { endsAt?: number; active?: boolean } | null
+    if (trial && (trial.active || (trial.endsAt && Date.now() < trial.endsAt))) {
+      return { allowed: true, demo: false, trial: true }
+    }
+    return { allowed: false, demo: false, trial: false }
   }
 
   subscribe(fn: () => void): () => void {
@@ -284,6 +319,9 @@ class Store {
       const a = after.settings
       if (b.companyName !== a.companyName || b.phone !== a.phone || b.email !== a.email || b.taxPct !== a.taxPct) {
         await api('savesettings', { body: toApiSave('settings', a) })
+      }
+      if (JSON.stringify(before.reviewSettings) !== JSON.stringify(after.reviewSettings)) {
+        await api('savesettings', { body: { reviews: after.reviewSettings } })
       }
     } catch (e) {
       this.state = before

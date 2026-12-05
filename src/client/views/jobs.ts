@@ -16,6 +16,7 @@ import {
   todayISO,
 } from '../ui.ts'
 import { custOf, jobBadge, userName, userOf } from './common.ts'
+import { maybeAutoReview } from './reviews.ts'
 
 export const STATUS_FLOW: JobStatus[] = ['scheduled', 'in_progress', 'complete', 'invoiced']
 
@@ -72,11 +73,17 @@ export function openJobSheet(jobId: string): void {
                   type: 'button',
                   class: `btn btn-sm ${job.status === s ? 'btn-dark' : 'btn-ghost'}`,
                   onclick: () => {
-                    store.update(() => {
-                      job.status = s
+                    const wasComplete = job.status === 'complete'
+                    store.update((st) => {
+                      const found = st.jobs.find((j) => j.id === job.id)
+                      if (found) found.status = s
                     })
+                    job.status = s
                     drawStatus()
                     toast(`Job moved to ${s.replace('_', ' ')}`)
+                    if (s === 'complete' && !wasComplete) {
+                      maybeAutoReview(job.customerId, 'job-complete', { jobId: job.id })
+                    }
                   },
                 },
                 s === 'in_progress' ? 'On site' : s === 'complete' ? 'Complete' : 'Scheduled',

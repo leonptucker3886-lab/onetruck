@@ -25,6 +25,7 @@ import { custName, custOf, estBadge, invBadge, jobBadge, userName, userOf } from
 import { openJobEditor, openJobSheet } from './jobs.ts'
 import { openSubmissionView, submissionAnswerCount, submissionTitle } from './forms.ts'
 import { createEstimateFor } from './estimates.ts'
+import { requestReview } from './reviews.ts'
 
 export function openCustomerForm(existing?: Customer): void {
   const name = textInput(existing?.name ?? '', 'Marlowe Residence')
@@ -263,19 +264,12 @@ function customerDetail(customer: Customer): HTMLElement {
               },
             }, icon('mail', 14), 'Email portal link')
           : null,
-        store.can('edit.customers') && customer.email
+        store.can('view.reviews') && customer.email
           ? h('button', {
               class: 'btn btn-ghost btn-sm',
               type: 'button',
-              onclick: async () => {
-                try {
-                  const r = await api<{ via?: string[] }>('send-review', { body: { customerId: customer.id } })
-                  toast('Review request sent via ' + (r.via || ['email']).join(' and '))
-                } catch (err) {
-                  toast(err instanceof Error ? err.message : 'Could not send the review request.', 'warn')
-                }
-              },
-            }, icon('mail', 14), 'Request review')
+              onclick: () => void requestReview(customer.id, 'manual'),
+            }, icon('star', 14), 'Request review')
           : null,
         store.can('edit.customers')
           ? h('button', { class: 'icon-btn', type: 'button', 'aria-label': 'Edit customer', onclick: () => openCustomerForm(customer) }, icon('edit', 16))

@@ -28,6 +28,40 @@ export const userOf = (id: string | null) => (id ? store.state.users.find((u) =>
 
 export { pageHead, searchBox } from '../ui.ts'
 
+/** Proofline/Reviewline plan banner: demo label, trial note, or free-plan upgrade prompt. */
+export function paidBanner(feature: string): HTMLElement | null {
+  const access = store.paidAccess
+  if (access.demo) {
+    return h(
+      'div',
+      { class: 'hint-bar' },
+      icon('check', 15),
+      h('span', null, `${feature} is included free with every paid plan (founders $15/mo billed annually). Try it here in the demo — nothing is sent.`),
+    )
+  }
+  if (!access.allowed) {
+    return h(
+      'section',
+      { class: 'panel upgrade-panel' },
+      h('h2', null, `${feature} is included with a paid plan`),
+      h(
+        'p',
+        { class: 'muted small' },
+        'Free workspaces can look, but creating and sending needs a subscription. Founders pricing is $15/mo billed annually ($180/yr), locked for life while the account stays active — whole crew included.',
+      ),
+      h(
+        'button',
+        { class: 'btn btn-primary', type: 'button', onclick: () => store.setUI({ section: 'settings' }) },
+        'See billing in Settings',
+      ),
+    )
+  }
+  if (access.trial) {
+    return h('div', { class: 'hint-bar' }, icon('clock', 15), h('span', null, `${feature} is on during your trial and stays on with any paid plan.`))
+  }
+  return null
+}
+
 export function statCard(label: string, value: string, foot: string, tone = ''): HTMLElement {
   return h(
     'div',

@@ -1,4 +1,5 @@
-import { seedRoles, tax as taxAmount, total as docTotal } from './seed.ts'
+import { seedRoles, tax as taxAmount, total as docTotal, withLinePermissions } from './seed.ts'
+import { DEFAULT_REVIEW_TEMPLATE } from './types.ts'
 import type {
   CatalogItem,
   Customer,
@@ -13,6 +14,9 @@ import type {
   LLReport,
   LLRequest,
   LLTemplate,
+  ProofReport,
+  ReviewRequest,
+  ReviewSettings,
   Payment,
   PaymentMethod,
   Role,
@@ -42,6 +46,9 @@ export interface ApiState {
   requests?: Record<string, unknown>[]
   reports?: Record<string, unknown>[]
   templates?: Record<string, unknown>[]
+  proofReports?: Record<string, unknown>[]
+  reviewRequests?: Record<string, unknown>[]
+  reviews?: Record<string, unknown>
 }
 
 export interface TeamUser {
@@ -272,7 +279,7 @@ export function fromApiState(api: ApiState, teamUsers: TeamUser[], apiRoles: Rec
     tech: false,
   }
 
-  const roles: Role[] =
+  const roles: Role[] = withLinePermissions(
     apiRoles && apiRoles.length
       ? apiRoles.map((r) => ({
           id: str(r.id),
@@ -281,7 +288,8 @@ export function fromApiState(api: ApiState, teamUsers: TeamUser[], apiRoles: Rec
           permissions: (Array.isArray(r.permissions) ? r.permissions : []) as Role['permissions'],
           builtin: !!r.builtin,
         }))
-      : seedRoles()
+      : seedRoles(),
+  )
 
   const requests: LLRequest[] = (api.requests ?? []).map((r) => ({
     id: str(r.id),
@@ -306,6 +314,48 @@ export function fromApiState(api: ApiState, teamUsers: TeamUser[], apiRoles: Rec
     name: str(t.name),
     questions: Array.isArray(t.questions) ? t.questions : [],
   }))
+
+  const proofReports: ProofReport[] = (api.proofReports ?? []).map((r) => ({
+    id: str(r.id),
+    customerId: str(r.customerId),
+    jobId: r.jobId ? str(r.jobId) : null,
+    title: str(r.title, 'Photo report'),
+    notes: str(r.notes),
+    pairs: Array.isArray(r.pairs)
+      ? (r.pairs as Record<string, unknown>[]).map((p, i) => ({
+          id: str(p.id, 'pp' + (i + 1)),
+          label: str(p.label),
+          before: str(p.before),
+          after: str(p.after),
+          beforeAt: str(p.beforeAt),
+          afterAt: str(p.afterAt),
+          note: str(p.note),
+        }))
+      : [],
+    createdAt: str(r.createdAt),
+    updatedAt: str(r.updatedAt),
+    sentAt: str(r.sentAt),
+  }))
+
+  const reviewRequests: ReviewRequest[] = (api.reviewRequests ?? [])
+    .map((r) => ({
+      id: str(r.id),
+      customerId: str(r.customerId),
+      invoiceId: r.invoiceId ? str(r.invoiceId) : null,
+      jobId: r.jobId ? str(r.jobId) : null,
+      at: str(r.at),
+      status: (r.status === 'failed' || r.status === 'demo' ? r.status : 'sent') as ReviewRequest['status'],
+      via: str(r.via, 'email'),
+      trigger: (r.trigger === 'invoice-paid' || r.trigger === 'job-complete' ? r.trigger : 'manual') as ReviewRequest['trigger'],
+    }))
+    .sort((a, b) => b.at.localeCompare(a.at))
+
+  const reviewsRaw = (api.reviews ?? {}) as Record<string, unknown>
+  const reviewSettings: ReviewSettings = {
+    link: str(reviewsRaw.link),
+    auto: !!reviewsRaw.auto,
+    template: str(reviewsRaw.template, DEFAULT_REVIEW_TEMPLATE) || DEFAULT_REVIEW_TEMPLATE,
+  }
 
   return {
     version: 1,
@@ -332,6 +382,9 @@ export function fromApiState(api: ApiState, teamUsers: TeamUser[], apiRoles: Rec
     requests,
     reports,
     templates,
+    proofReports,
+    reviewRequests,
+    reviewSettings,
   }
 }
 

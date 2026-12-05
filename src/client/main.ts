@@ -25,6 +25,8 @@ const SECTIONS: Section[] = [
   'invoices',
   'catalog',
   'forms',
+  'proof',
+  'reviews',
   'reports',
   'team',
   'settings',
@@ -61,6 +63,15 @@ if (!root) throw new Error('Missing #app root')
 
 let lastMode: 'site' | 'demo' | 'app' | 'auth' | null = null
 let lastSection: Section | null = null
+let liveProbed = false
+
+/* Explicit demo clicks (marketing buttons) set a session flag so a signed-in
+   user can still preview the demo on purpose. Installed-app launches from
+   old shortcuts land on #/demo with no flag — those go to the real app. */
+document.addEventListener('click', (e) => {
+  const a = (e.target as HTMLElement).closest?.('a[href^="#/demo"]')
+  if (a) { try { sessionStorage.setItem('ll_explicit_demo', '1') } catch { /* private mode */ } }
+})
 
 async function render(force = false): Promise<void> {
   const route = parseRoute()
@@ -81,6 +92,25 @@ async function render(force = false): Promise<void> {
     } catch {
       location.hash = '#/login'
       return
+    }
+  }
+
+  /* Signed-in users never land in demo/marketing by accident: old installed
+     shortcuts launch #/demo (pre-fix start_url baked in at install time).
+     Probe the live session once; success routes to the real dashboard. */
+  if ((route.mode === 'demo' || route.mode === 'site') && store.mode !== 'live' && !liveProbed) {
+    liveProbed = true
+    let explicitDemo = false
+    try { explicitDemo = sessionStorage.getItem('ll_explicit_demo') === '1' } catch { /* private mode */ }
+    const standalone = window.matchMedia?.('(display-mode: standalone)').matches
+    let knownUser = false
+    try { knownUser = !!localStorage.getItem('ll-user-id') } catch { /* private mode */ }
+    if (!explicitDemo && (standalone || knownUser || route.mode === 'demo')) {
+      try {
+        await store.enterLive()
+        location.hash = '#/app/dashboard'
+        return
+      } catch { /* signed out: demo/marketing as intended */ }
     }
   }
 

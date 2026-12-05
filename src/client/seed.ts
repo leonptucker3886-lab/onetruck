@@ -1,15 +1,18 @@
-import type {
-  CatalogItem,
-  Customer,
-  Estimate,
-  FormTemplate,
-  Invoice,
-  Job,
-  Line,
-  Message,
-  Role,
-  State,
-  User,
+import {
+  DEFAULT_REVIEW_TEMPLATE,
+  type CatalogItem,
+  type Customer,
+  type Estimate,
+  type FormTemplate,
+  type Invoice,
+  type Job,
+  type Line,
+  type Message,
+  type ProofReport,
+  type ReviewRequest,
+  type Role,
+  type State,
+  type User,
 } from './types.ts'
 
 export const uid = (prefix = 'id'): string =>
@@ -46,6 +49,8 @@ const ALL = [
   'view.team',
   'edit.team',
   'view.reports',
+  'view.proof',
+  'view.reviews',
   'manage.settings',
   'view.portal',
   'complete.job',
@@ -58,7 +63,31 @@ const TECH = [
   'view.forms',
   'complete.job',
   'view.catalog',
+  'view.proof',
 ] as Role['permissions']
+
+/**
+ * Roles saved before Proofline/Reviewline existed lack the new permissions.
+ * Union them into the builtin roles (techs snap proof photos in the field;
+ * office/service/csr run review requests). Custom roles are left alone.
+ */
+export function withLinePermissions(roles: Role[]): Role[] {
+  const grant: Record<string, Role['permissions']> = {
+    owner: ['view.proof', 'view.reviews'],
+    office: ['view.proof', 'view.reviews'],
+    service: ['view.proof', 'view.reviews'],
+    shift: ['view.proof'],
+    csr: ['view.proof', 'view.reviews'],
+    tech: ['view.proof'],
+  }
+  return roles.map((r) => {
+    const add = grant[r.id]
+    if (!add) return r
+    const permissions = [...r.permissions]
+    for (const p of add) if (!permissions.includes(p)) permissions.push(p)
+    return { ...r, permissions }
+  })
+}
 
 export const seedRoles = (): Role[] => [
   { id: 'owner', name: 'Owner', permissions: ALL, builtin: true, blurb: 'Full access. Sets custom roles and permissions.' },
@@ -75,7 +104,7 @@ export const seedRoles = (): Role[] => [
     permissions: [
       'view.dashboard', 'view.customers', 'edit.customers', 'view.schedule', 'edit.schedule',
       'view.estimates', 'edit.estimates', 'view.invoices', 'view.catalog', 'edit.catalog',
-      'view.forms', 'edit.forms', 'view.team', 'view.reports', 'complete.job', 'view.portal',
+      'view.forms', 'edit.forms', 'view.team', 'view.reports', 'view.proof', 'view.reviews', 'complete.job', 'view.portal',
     ],
     builtin: true,
     blurb: 'Owns sold work, crews, and quality control.',
@@ -85,7 +114,7 @@ export const seedRoles = (): Role[] => [
     name: 'Shift Supervisor',
     permissions: [
       'view.dashboard', 'view.customers', 'view.schedule', 'edit.schedule', 'view.estimates',
-      'view.invoices', 'view.catalog', 'view.forms', 'view.team', 'complete.job',
+      'view.invoices', 'view.catalog', 'view.forms', 'view.team', 'view.proof', 'complete.job',
     ],
     builtin: true,
     blurb: 'Moves today’s work, signs off jobs, keeps the crew moving.',
@@ -95,7 +124,7 @@ export const seedRoles = (): Role[] => [
     name: 'Customer Service Rep',
     permissions: [
       'view.dashboard', 'view.customers', 'edit.customers', 'view.schedule', 'edit.schedule',
-      'view.estimates', 'edit.estimates', 'view.invoices', 'view.catalog', 'view.forms', 'view.portal',
+      'view.estimates', 'edit.estimates', 'view.invoices', 'view.catalog', 'view.forms', 'view.proof', 'view.reviews', 'view.portal',
     ],
     builtin: true,
     blurb: 'Answers the phone, books calls, sends estimates and reminders.',
@@ -329,6 +358,61 @@ const seedForms = (): FormTemplate[] => [
   },
 ]
 
+/* Demo before/after art: inline SVG scenes (no external images in the demo). */
+const demoPhoto = (label: string, sky: string, stack: string, ground: string): string => {
+  const svg =
+    `<svg xmlns='http://www.w3.org/2000/svg' width='800' height='600'>` +
+    `<rect width='800' height='600' fill='${sky}'/>` +
+    `<rect y='440' width='800' height='160' fill='${ground}'/>` +
+    `<polygon points='120,440 400,240 680,440' fill='#5a4632'/>` +
+    `<rect x='170' y='420' width='460' height='120' fill='#e8ddc8'/>` +
+    `<rect x='520' y='120' width='90' height='220' fill='${stack}'/>` +
+    `<rect x='505' y='100' width='120' height='28' fill='#3c3c3c'/>` +
+    `<rect x='240' y='450' width='70' height='90' fill='#7a5a3a'/>` +
+    `<rect x='360' y='450' width='90' height='70' fill='#bcd3dd'/>` +
+    `<text x='400' y='70' font-family='Arial' font-size='44' font-weight='bold' fill='#ffffff' text-anchor='middle'>${label}</text></svg>`
+  return 'data:image/svg+xml;utf8,' + encodeURIComponent(svg)
+}
+
+const seedProofReports = (): ProofReport[] => [
+  {
+    id: 'pr1',
+    customerId: 'c1',
+    jobId: 'j1',
+    title: 'Annual sweep + inspection — Marlowe Residence',
+    notes: 'Both flues brushed and vacuumed. Right flue cap was loose — reseated and sealed. Safe to burn.',
+    pairs: [
+      {
+        id: 'pp1',
+        label: 'Chimney stack & cap',
+        before: demoPhoto('BEFORE', '#8a9299', '#4a4a4a', '#6b7a5e'),
+        after: demoPhoto('AFTER', '#7fb2d9', '#9a5a44', '#7d9b6a'),
+        beforeAt: stamp(-1, 8),
+        afterAt: stamp(-1, 10),
+        note: 'Creosote glaze on the crown, cap sitting crooked. Crown sealed, cap reseated.',
+      },
+      {
+        id: 'pp2',
+        label: 'Firebox',
+        before: demoPhoto('BEFORE', '#6e6259', '#33302c', '#54483c'),
+        after: demoPhoto('AFTER', '#a08b74', '#6b4a36', '#7a6a55'),
+        beforeAt: stamp(-1, 8),
+        afterAt: stamp(-1, 10),
+        note: 'Stage 1 creosote, swept clean. Damper opens full travel.',
+      },
+    ],
+    createdAt: stamp(-1, 10),
+    updatedAt: stamp(-1, 10),
+    sentAt: stamp(-1, 11),
+  },
+]
+
+const seedReviewRequests = (): ReviewRequest[] => [
+  { id: 'rv1', customerId: 'c1', invoiceId: 'i2', jobId: 'j1', at: stamp(-5, 15), status: 'sent', via: 'email', trigger: 'invoice-paid' },
+  { id: 'rv2', customerId: 'c8', invoiceId: null, jobId: 'j6', at: stamp(-1, 16), status: 'sent', via: 'email', trigger: 'manual' },
+  { id: 'rv3', customerId: 'c6', invoiceId: null, jobId: 'j8', at: stamp(-4, 13), status: 'sent', via: 'email', trigger: 'job-complete' },
+]
+
 export function createInitialState(): State {
   const catalog = seedCatalog()
   const estimates = seedEstimates(catalog)
@@ -370,6 +454,13 @@ export function createInitialState(): State {
     requests: [],
     reports: [],
     templates: [],
+    proofReports: seedProofReports(),
+    reviewRequests: seedReviewRequests(),
+    reviewSettings: {
+      link: 'https://g.page/r/onetruck-demo/review',
+      auto: true,
+      template: DEFAULT_REVIEW_TEMPLATE,
+    },
   }
 }
 

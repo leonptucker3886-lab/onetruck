@@ -8,6 +8,8 @@ import { invoicesView } from './views/invoices.ts'
 import { catalogView } from './views/catalog.ts'
 import { formsView } from './views/forms.ts'
 import { reportsView } from './views/reports.ts'
+import { proofView } from './views/proof.ts'
+import { reviewsView } from './views/reviews.ts'
 import { teamView } from './views/team.ts'
 import { settingsView } from './views/settings.ts'
 import { portalView } from './views/portal.ts'
@@ -35,6 +37,8 @@ const NAV: { title: string; items: NavItem[] }[] = [
     items: [
       { id: 'catalog', label: 'Item list', short: 'Items', icon: 'box', perm: 'view.catalog' },
       { id: 'forms', label: 'Forms', short: 'Forms', icon: 'clipboard', perm: 'view.forms' },
+      { id: 'proof', label: 'Proofline', short: 'Proof', icon: 'camera', perm: 'view.proof' },
+      { id: 'reviews', label: 'Reviewline', short: 'Reviews', icon: 'star', perm: 'view.reviews' },
       { id: 'reports', label: 'Reports', short: 'Reports', icon: 'chart', perm: 'view.reports' },
     ],
   },
@@ -54,7 +58,7 @@ export function sectionTitle(id: Section): string {
 }
 
 export function navigate(section: Section): void {
-  store.setUI({ section, customerId: null, estimateId: null, invoiceId: null, search: '', boardTech: '' })
+  store.setUI({ section, customerId: null, estimateId: null, invoiceId: null, proofId: null, search: '', boardTech: '' })
   document.body.classList.remove('rail-open')
 }
 
@@ -74,6 +78,10 @@ function renderSection(section: Section): HTMLElement {
       return catalogView()
     case 'forms':
       return formsView()
+    case 'proof':
+      return proofView()
+    case 'reviews':
+      return reviewsView()
     case 'reports':
       return reportsView()
     case 'team':
