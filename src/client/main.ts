@@ -10,6 +10,14 @@ import { renderCustomerPortal } from './views/customer-portal.ts'
 import { startUpdateChecks } from './version.ts'
 import { toast } from './ui.ts'
 
+// Funnel source capture: ?src= / utm_source from the founders page,
+// persisted so signup can attribute the workspace to its channel.
+try {
+  const qs = new URLSearchParams(location.search)
+  const src = qs.get('src') || qs.get('utm_source')
+  if (src) localStorage.setItem('ll_src', src.slice(0, 60))
+} catch { /* private mode */ }
+
 const SECTIONS: Section[] = [
   'dashboard',
   'customers',

@@ -230,7 +230,13 @@ export function apiLogin(email: string, password: string): Promise<LoginResponse
 }
 
 export function apiSignup(businessName: string, email: string, password: string): Promise<LoginResponse> {
-  return apiRaw<LoginResponse>('signup', { body: { businessName, email, password } })
+  let src = ''
+  try {
+    const qs = new URLSearchParams(location.search)
+    src = qs.get('src') || qs.get('utm_source') || localStorage.getItem('ll_src') || ''
+    if (src) localStorage.setItem('ll_src', src)
+  } catch { /* private mode */ }
+  return apiRaw<LoginResponse>('signup', { body: { businessName, email, password, src } })
 }
 
 export function apiRequestReset(email: string): Promise<{ ok: boolean }> {

@@ -155,7 +155,7 @@ async function tenantEntitlements(tenantId) {
    feature on while pricing is being decided. Set BILLING_ENABLED, TRIAL_DAYS,
    FREE_CUSTOMERS and FREE_DOCS_MONTH when plans go live. */
 const BILLING_ENABLED = /^(1|true|yes|on)$/i.test(String(process.env.BILLING_ENABLED || ""));
-const TRIAL_DAYS = Number(process.env.TRIAL_DAYS || 14);
+const TRIAL_DAYS = Math.max(30, Number(process.env.TRIAL_DAYS || 30)); // founders offer: 30-day trial
 const FREE_LIMITS = {
   customers: Number(process.env.FREE_CUSTOMERS || 10),
   docsPerMonth: Number(process.env.FREE_DOCS_MONTH || 5),
@@ -366,6 +366,41 @@ module.exports = async (req, res) => {
     switch (a) {
 
       /* ---------- public ---------- */
+
+      case "track": {
+        // Funnel beacon from onetruck.leonlink.net/founders. Counts only:
+        // source + event, no IPs, no cookies, no third-party trackers.
+        const src = clip(url.searchParams.get("src") || body.src || "direct", 60).replace(/[^a-zA-Z0-9._-]/g, "") || "direct";
+        const event = ["view", "cta", "signup"].includes(String(url.searchParams.get("event") || body.event || "")) ? String(url.searchParams.get("event") || body.event) : "view";
+        const day = new Date().toISOString().slice(0, 10);
+        const key = `funnel:${day}`;
+        const curV = await getSetting(key);
+        const cur = curV ? JSON.parse(curV) : {};
+        cur[src] = cur[src] || {};
+        cur[src][event] = (cur[src][event] || 0) + 1;
+        await setSetting(key, JSON.stringify(cur));
+        res.statusCode = 204;
+        res.setHeader("Access-Control-Allow-Origin", "*");
+        return res.end();
+      }
+
+      case "funnel-stats": {
+        // Owner-visible counts, last 30 days. Gated by CRON_SECRET header
+        // or any signed-in owner? Keep simple: CRON_SECRET bearer.
+        const secret = process.env.CRON_SECRET || "";
+        const auth = await readAuth(req);
+        if ((!secret || String(req.headers["authorization"] || "") !== "Bearer " + secret) && !(auth && auth.role === "owner")) {
+          return err(res, 403, "Forbidden");
+        }
+        const out = {};
+        for (let i = 0; i < 30; i++) {
+          const day = new Date(Date.now() - i * 86400000).toISOString().slice(0, 10);
+          const v = await getSetting(`funnel:${day}`);
+          if (v) out[day] = JSON.parse(v);
+        }
+        return json(res, 200, { days: out });
+      }
+
       case "version": {
         return json(res, 200, { version: String(process.env.VERCEL_GIT_COMMIT_SHA || "dev").slice(0, 7) });
       }
@@ -449,7 +484,8 @@ module.exports = async (req, res) => {
         const salt = crypto.randomBytes(16).toString("hex");
         await setSetting(`t:${tid}:auth`, JSON.stringify({ salt, hash: hashPassword(password, salt) }));
         await setSetting(`t:${tid}:secret`, crypto.randomBytes(24).toString("hex"));
-        await setSetting(`t:${tid}:business`, JSON.stringify({ name: businessName, email, phone: "", address: "" }));
+        const signupSrc = clip(body.src || body.utm_source || "", 60).replace(/[^a-zA-Z0-9._-]/g, "");
+        await setSetting(`t:${tid}:business`, JSON.stringify({ name: businessName, email, phone: "", address: "", signupSrc: signupSrc || "direct", signupAt: Date.now() }));
         await setSetting(`t:${tid}:billing`, JSON.stringify({ status: "free", plan: "free" }));
         await setSetting(`t:${tid}:users`, "[]");
         await setSetting(`t:${tid}:docstyle`, JSON.stringify({ template: "classic", accent: "" }));
