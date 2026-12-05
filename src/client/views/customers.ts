@@ -255,8 +255,8 @@ function customerDetail(customer: Customer): HTMLElement {
               type: 'button',
               onclick: async () => {
                 try {
-                  await api('send-portal', { body: { customerId: customer.id } })
-                  toast('Portal link emailed')
+                  const r = await api<{ emailed?: boolean }>('send-portal', { body: { customerId: customer.id } })
+                  toast(r.emailed ? 'Portal link emailed' : 'Email could not be delivered — share the portal link another way', r.emailed ? undefined : 'warn')
                 } catch (err) {
                   toast(err instanceof Error ? err.message : 'Could not email the portal link.', 'warn')
                 }

@@ -103,6 +103,31 @@ async function readAuth(req) {
   if (Date.now() - Number(ts) > 30 * 24 * 3600 * 1000) return null;
   return { tenantId, role };
 }
+/* Atomic append to the tenants list. The old read-modify-write orphaned
+   concurrent signups (stress test 2026-12-05: 8 of 10 parallel signups
+   lost their list entry and could never log in again). */
+async function addTenant(tid) {
+  const rows = await sql(
+    "UPDATE settings SET v=(v::jsonb || to_jsonb($1::text))::text WHERE k='tenants' AND NOT (v::jsonb @> to_jsonb($1::text)) RETURNING k",
+    [tid],
+  );
+  if (!rows.length) {
+    const cur = await getSetting("tenants");
+    if (!cur) await sql("INSERT INTO settings (k,v) VALUES ('tenants',$1) ON CONFLICT (k) DO UPDATE SET v=(settings.v::jsonb || to_jsonb($1::text))::text", [JSON.stringify([tid])]);
+  }
+}
+async function tenantByEmail(email) {
+  const idx = await getSetting(`email:${email}`);
+  if (idx) return idx;
+  for (const tid of await tenants()) {
+    const biz = await tenantBusiness(tid);
+    if ((biz.email || "").trim().toLowerCase() === email) {
+      await setSetting(`email:${email}`, tid); // backfill index
+      return tid;
+    }
+  }
+  return null;
+}
 async function tenants() {
   const v = await getSetting("tenants");
   const list = v ? JSON.parse(v) : [];
@@ -199,16 +224,22 @@ async function sendTrialEmails() {
     if (isDemoTenant(tid)) continue;
     const tr = await tenantTrial(tid);
     if (!tr || !tr.endsAt) continue;
-    const to = String((await tenantBusiness(tid)).email || "").trim();
+    const biz = await tenantBusiness(tid);
+    const to = String(biz.email || "").trim();
     if (!to) continue;
     const left = Number(tr.endsAt) - now;
-    const link = `<p><a href="https://app.leonlink.net/settings">Open Ledgerline</a></p>`;
     if (!tr.reminded3 && left > 0 && left <= 3 * 86400000) {
-      if (await sendEmail(to, "Your Ledgerline trial ends in a few days", `<p>Your trial ends in ${Math.max(1, Math.ceil(left / 86400000))} day(s). Everything stays where it is — after the trial this workspace keeps its data and moves to the free plan (${FREE_LIMITS.customers} customers, ${FREE_LIMITS.docsPerMonth} documents a month).</p>${link}`)) {
+      const mail = brandedEmail({ businessName: biz.name, heading: "Your Ledgerline trial ends in a few days",
+        paragraphs: [`Your trial ends in ${Math.max(1, Math.ceil(left / 86400000))} day(s). Everything stays where it is — after the trial this workspace keeps its data and moves to the free plan (${FREE_LIMITS.customers} customers, ${FREE_LIMITS.docsPerMonth} documents a month).`],
+        ctaLabel: "Open Ledgerline", ctaUrl: "https://app.leonlink.net/settings" });
+      if (await sendEmail(to, "Your Ledgerline trial ends in a few days", mail.html, { text: mail.text })) {
         tr.reminded3 = now; await setSetting(`t:${tid}:trial`, JSON.stringify(tr)); sent++;
       }
     } else if (!tr.remindedEnd && left <= 0) {
-      if (await sendEmail(to, "Your Ledgerline trial has ended", `<p>Your trial has ended and this workspace is on the free plan: up to ${FREE_LIMITS.customers} customers and ${FREE_LIMITS.docsPerMonth} documents a month. Nothing you made has been deleted.</p>${link}`)) {
+      const mail = brandedEmail({ businessName: biz.name, heading: "Your Ledgerline trial has ended",
+        paragraphs: [`Your trial has ended and this workspace is on the free plan: up to ${FREE_LIMITS.customers} customers and ${FREE_LIMITS.docsPerMonth} documents a month. Nothing you made has been deleted.`],
+        ctaLabel: "Open Ledgerline", ctaUrl: "https://app.leonlink.net/settings" });
+      if (await sendEmail(to, "Your Ledgerline trial has ended", mail.html, { text: mail.text })) {
         tr.remindedEnd = now; await setSetting(`t:${tid}:trial`, JSON.stringify(tr)); sent++;
       }
     }
@@ -254,17 +285,59 @@ function reportSummary(answers) {
   for (const a of Object.values(answers || {})) if (a && OUTCOMES.includes(a.outcome)) s[a.outcome]++;
   return s;
 }
-async function sendEmail(to, subject, html) {
+/* ---------------- email (Resend) ----------------
+   From-name is always "Ledgerline by OneTruck". The address comes from
+   RESEND_FROM; a missing address or Resend's onboarding@resend.dev sandbox
+   sender (which can only mail the Resend account owner, never customers)
+   falls back to info@leonlink.net, the DKIM/SPF-verified domain. Customer
+   mail sets Reply-To to the crew's own email so replies reach the crew. */
+function escHtml(v) {
+  return String(v == null ? "" : v).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+}
+function mailFrom() {
+  const raw = String(process.env.RESEND_FROM || "").trim();
+  const m = raw.match(/<([^<>\s]+@[^<>\s]+)>/);
+  let addr = m ? m[1] : (/^[^\s@]+@[^\s@]+$/.test(raw) ? raw : "");
+  if (!addr || /@resend\.dev$/i.test(addr)) addr = "info@leonlink.net";
+  return `Ledgerline by OneTruck <${addr}>`;
+}
+/* One branded template for every email: business name up top, plain
+   paragraphs, one button, LEONLINK presents footer. Returns the HTML and a
+   matching plain-text alternative. Paragraphs are plain text (escaped). */
+function brandedEmail({ businessName, heading, paragraphs, ctaLabel, ctaUrl }) {
+  const biz = String(businessName || "").trim();
+  const paras = (paragraphs || []).filter(Boolean);
+  const html = `<!doctype html><html><body style="margin:0;padding:24px 12px;background:#f4f1ea;font-family:Arial,Helvetica,sans-serif;color:#1c1a17">` +
+    `<div style="max-width:560px;margin:0 auto;background:#ffffff;border:1px solid #e3ddd0;border-radius:12px;padding:28px 28px 20px">` +
+    (biz ? `<div style="font-size:20px;font-weight:bold;margin:0 0 4px">${escHtml(biz)}</div>` : "") +
+    `<div style="font-size:12px;letter-spacing:2px;text-transform:uppercase;color:#8a7f6a;margin:0 0 18px">Ledgerline by OneTruck</div>` +
+    `<h1 style="font-size:18px;margin:0 0 12px">${escHtml(heading)}</h1>` +
+    paras.map(t => `<p style="font-size:15px;line-height:1.55;margin:0 0 12px">${escHtml(t)}</p>`).join("") +
+    (ctaUrl ? `<p style="margin:20px 0 8px"><a href="${escHtml(ctaUrl)}" style="display:inline-block;background:#1c1a17;color:#ffffff;text-decoration:none;font-size:15px;font-weight:bold;padding:12px 22px;border-radius:8px">${escHtml(ctaLabel || "Open")}</a></p>` +
+      `<p style="font-size:13px;line-height:1.5;color:#6b6455;margin:0 0 12px">Or paste this link into your browser:<br><a href="${escHtml(ctaUrl)}" style="color:#6b6455">${escHtml(ctaUrl)}</a></p>` : "") +
+    `<div style="border-top:1px solid #e3ddd0;margin-top:20px;padding-top:14px;font-size:12px;color:#8a7f6a">LEONLINK presents Ledgerline by OneTruck &middot; <a href="https://onetruck.leonlink.net" style="color:#8a7f6a">onetruck.leonlink.net</a></div>` +
+    `</div></body></html>`;
+  const text = [biz, "Ledgerline by OneTruck", "", heading, "", ...paras,
+    ...(ctaUrl ? ["", `${ctaLabel || "Open"}: ${ctaUrl}`] : []),
+    "", "—", "LEONLINK presents Ledgerline by OneTruck · https://onetruck.leonlink.net"].filter((l, i, a) => l !== "" || a[i - 1] !== "").join("\n");
+  return { html, text };
+}
+async function sendEmail(to, subject, html, opts) {
   const key = process.env.RESEND_API_KEY;
-  if (!key) return false;
+  if (!key || !to) return false;
+  const o = opts || {};
   try {
+    const payload = { from: mailFrom(), to: [to], subject, html };
+    if (o.text) payload.text = o.text;
+    if (o.replyTo && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(o.replyTo).trim())) payload.reply_to = String(o.replyTo).trim();
     const r = await fetch("https://api.resend.com/emails", {
       method: "POST",
       headers: { Authorization: "Bearer " + key, "Content-Type": "application/json" },
-      body: JSON.stringify({ from: process.env.RESEND_FROM || "Ledgerline <onboarding@resend.dev>", to: [to], subject, html }),
+      body: JSON.stringify(payload),
     });
+    if (!r.ok) console.error("sendEmail rejected", r.status, (await r.text().catch(() => "")).slice(0, 300));
     return r.ok;
-  } catch (e) { return false; }
+  } catch (e) { console.error("sendEmail failed", e && e.message); return false; }
 }
 function baseUrl(req) {
   const proto = req.headers["x-forwarded-proto"] || "https";
@@ -414,11 +487,7 @@ module.exports = async (req, res) => {
         const email = String(body.email || "").trim().toLowerCase();
         const password = String(body.password || "");
         if (!email || !password) return err(res, 400, "Enter your email and password.");
-        let match = null;
-        for (const tid of await tenants()) {
-          const biz = await tenantBusiness(tid);
-          if ((biz.email || "").trim().toLowerCase() === email) { match = tid; break; }
-        }
+        const match = await tenantByEmail(email);
         if (!match) {
           // Team-member login: match a member email in t:<tid>:users and
           // verify that member's scrypt hash. The cookie is signed with the
@@ -475,11 +544,7 @@ module.exports = async (req, res) => {
         const businessName = String(body.businessName || "").trim() || "My business";
         if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return err(res, 400, "Enter a valid email.");
         if (password.length < 6) return err(res, 400, "Password must be at least 6 characters.");
-        const list = await tenants();
-        for (const tid of list) {
-          const biz = await tenantBusiness(tid);
-          if ((biz.email || "").trim().toLowerCase() === email) return err(res, 400, "That email already has an account.");
-        }
+        if (await tenantByEmail(email)) return err(res, 400, "That email already has an account.");
         const tid = uid();
         const salt = crypto.randomBytes(16).toString("hex");
         await setSetting(`t:${tid}:auth`, JSON.stringify({ salt, hash: hashPassword(password, salt) }));
@@ -492,8 +557,8 @@ module.exports = async (req, res) => {
         await setSetting(`t:${tid}:reminders`, JSON.stringify({ email24h: true, email2h: false }));
         await setSetting(`t:${tid}:reviews`, JSON.stringify({ link: "" }));
         if (BILLING_ENABLED) await setSetting(`t:${tid}:trial`, JSON.stringify({ startedAt: Date.now(), endsAt: Date.now() + TRIAL_DAYS * 86400000 }));
-        list.push(tid);
-        await setSetting("tenants", JSON.stringify(list));
+        await addTenant(tid);
+        await setSetting(`email:${email}`, tid);
         const ts = String(Date.now());
         const secret = await tenantSecret(tid);
         const sig = sign(tid, ts, "owner", secret);
@@ -511,7 +576,10 @@ module.exports = async (req, res) => {
           const exp = Date.now() + 2 * 3600 * 1000;
           const token = crypto.createHmac("sha256", secret).update(`reset.${tid}.${exp}`).digest("hex");
           const link = `${baseUrl(req)}/login?reset=1&t=${exp}.${token}`;
-          const sent = await sendEmail(email, "Reset your Ledgerline password", `<p>Reset your password:</p><p><a href="${link}">${link}</a></p><p>Link expires in 2 hours.</p>`);
+          const mail = brandedEmail({ businessName: biz.name, heading: "Reset your Ledgerline password",
+            paragraphs: ["Use the button below to set a new password. The link expires in 2 hours.", "If you did not ask for this, you can ignore this email — your password stays as it is."],
+            ctaLabel: "Reset password", ctaUrl: link });
+          const sent = await sendEmail(email, "Reset your Ledgerline password", mail.html, { text: mail.text });
           if (sent) return json(res, 200, { ok: true });
           return err(res, 500, "Email is not connected yet. Contact support.", { contact: { name: "Ledgerline", email: "info@leonlink.net" } });
         }
@@ -836,8 +904,8 @@ module.exports = async (req, res) => {
               listRecords("report", tenantId), listRecords("template", tenantId),
               listRecords("catalog", tenantId), listRecords("form", tenantId), listRecords("submission", tenantId), listRecords("role", tenantId),
             ]);
-            const fileRows = await sql("SELECT data FROM records WHERE kind='file' AND data->>'tenantId'=$1", [tenantId]);
-            const used = fileRows.reduce((s, r) => s + (r.data.size || 0), 0);
+            const fileRows = await sql("SELECT COALESCE(SUM((data->>'size')::bigint),0) AS used FROM records WHERE kind='file' AND data->>'tenantId'=$1", [tenantId]);
+            const used = Number((fileRows[0] || {}).used || 0);
             return json(res, 200, {
               business, role: auth.role || "owner", billing,
               docstyle: docstyleV ? JSON.parse(docstyleV) : { template: "classic", accent: "" },
@@ -1134,11 +1202,15 @@ module.exports = async (req, res) => {
             est.status = est.status === "accepted" ? est.status : "sent";
             await putRecord("estimate", est.id, est);
             const business = await tenantBusiness(tenantId);
+            let emailed = false;
             if (cust && cust.email && !isDemoTenant(tenantId)) {
               const link = `${baseUrl(req)}/p/${cust.portalToken}`;
-              await sendEmail(cust.email, `${business.name || "Your contractor"} sent you an estimate`, `<p>${business.name || "We"} sent you an estimate: <strong>${est.title || "Estimate"}</strong> — $${Number(est.total || 0).toFixed(2)}.</p><p>View and respond: <a href="${link}">${link}</a></p>`);
+              const mail = brandedEmail({ businessName: business.name, heading: `${business.name || "Your contractor"} sent you an estimate`,
+                paragraphs: [`${est.title || "Estimate"} — $${Number(est.total || 0).toFixed(2)}.`, "Open your customer portal to view the estimate and respond."],
+                ctaLabel: "View estimate", ctaUrl: link });
+              emailed = await sendEmail(cust.email, `${business.name || "Your contractor"} sent you an estimate`, mail.html, { text: mail.text, replyTo: business.email });
             }
-            return json(res, 200, { ok: true });
+            return json(res, 200, { ok: true, emailed: !!emailed });
           }
 
           case "send-invoice": {
@@ -1154,13 +1226,14 @@ module.exports = async (req, res) => {
             const alreadyPaid = (Array.isArray(inv.payments) ? inv.payments : []).reduce((s, pm) => s + (Number(pm && pm.amount) || 0), 0);
             const balance = Math.max(0, Math.round((Number(inv.total || 0) - alreadyPaid) * 100) / 100);
             const link = `${baseUrl(req)}/p/${cust.portalToken}`;
-            const dueLine = inv.due ? `<p>Due ${inv.due}.</p>` : "";
+            const mail = brandedEmail({ businessName: business.name, heading: `${business.name || "Your contractor"} sent you invoice ${inv.number || ""}`.trim(),
+              paragraphs: [inv.title ? String(inv.title) : "", `Balance due: $${balance.toFixed(2)}${inv.due ? ` · Due ${inv.due}` : ""}`,
+                balance > 0 ? "Open your customer portal to view the invoice and pay by card." : "Open your customer portal to view the invoice."],
+              ctaLabel: balance > 0 ? "View and pay invoice" : "View invoice", ctaUrl: link });
             const emailed = isDemoTenant(tenantId) ? false : await sendEmail(
               cust.email,
               `${business.name || "Your contractor"} sent you invoice ${inv.number || ""}`.trim(),
-              `<p>${business.name || "We"} sent you invoice <strong>${inv.number || ""}</strong>${inv.title ? ` — ${inv.title}` : ""}.</p>` +
-              `<p>Balance due: <strong>$${balance.toFixed(2)}</strong></p>${dueLine}` +
-              `<p>View it and pay by card here: <a href="${link}">${link}</a></p>`,
+              mail.html, { text: mail.text, replyTo: business.email },
             );
             return json(res, 200, { ok: true, emailed: !!emailed });
           }
@@ -1170,8 +1243,14 @@ module.exports = async (req, res) => {
             if (!cust || cust.tenantId !== tenantId) return err(res, 404, "Customer not found.");
             const business = await tenantBusiness(tenantId);
             const link = `${baseUrl(req)}/p/${cust.portalToken}`;
-            if (cust.email && !isDemoTenant(tenantId)) await sendEmail(cust.email, `Your ${business.name || "service"} portal`, `<p>Your customer portal: <a href="${link}">${link}</a></p>`);
-            return json(res, 200, { ok: true, link });
+            let emailed = false;
+            if (cust.email && !isDemoTenant(tenantId)) {
+              const mail = brandedEmail({ businessName: business.name, heading: `Your ${business.name || "service"} portal`,
+                paragraphs: ["Your estimates, invoices, and job updates live in your customer portal. Keep this link — it is your key in, no password needed."],
+                ctaLabel: "Open your portal", ctaUrl: link });
+              emailed = await sendEmail(cust.email, `Your ${business.name || "service"} portal`, mail.html, { text: mail.text, replyTo: business.email });
+            }
+            return json(res, 200, { ok: true, link, emailed: !!emailed });
           }
 
           case "send-review": {
@@ -1184,7 +1263,10 @@ module.exports = async (req, res) => {
             const link = reviews.link || "";
             const via = [];
             if (cust.email && process.env.RESEND_API_KEY) {
-              const ok = await sendEmail(cust.email, `How did we do, ${cust.name}?`, link ? `<p>Thanks for choosing ${business.name || "us"}! Would you leave us a quick review?</p><p><a href="${link}">${link}</a></p>` : `<p>Thanks for choosing ${business.name || "us"}!</p>`);
+              const mail = brandedEmail({ businessName: business.name, heading: `How did we do, ${cust.name}?`,
+                paragraphs: [link ? `Thanks for choosing ${business.name || "us"}! Would you leave us a quick review? It helps a small crew more than you know.` : `Thanks for choosing ${business.name || "us"}!`],
+                ctaLabel: link ? "Leave a review" : "", ctaUrl: link });
+              const ok = await sendEmail(cust.email, `How did we do, ${cust.name}?`, mail.html, { text: mail.text, replyTo: business.email });
               if (ok) via.push("email");
             }
             if (!via.length) return err(res, 500, "No way to reach this customer — add an email address and connect email in Settings.", { contact: business });

@@ -111,9 +111,9 @@ function estimateEditor(est: Estimate): HTMLElement {
           type: 'button',
           onclick: async () => {
             try {
-              await api('send-estimate', { body: { estimateId: est.id } })
+              const r = await api<{ emailed?: boolean }>('send-estimate', { body: { estimateId: est.id } })
               mutate((e) => { e.status = 'sent' })
-              toast('Estimate emailed')
+              toast(r.emailed ? 'Estimate emailed' : 'Estimate marked sent — email could not be delivered', r.emailed ? undefined : 'warn')
             } catch (err) {
               toast(err instanceof Error ? err.message : 'Could not email the estimate.', 'warn')
             }
