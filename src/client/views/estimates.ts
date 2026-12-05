@@ -41,6 +41,7 @@ export function createEstimateFor(customerId?: string, jobId?: string): void {
     discountPct: 0,
     taxPct: s.settings.taxPct,
     notes: '',
+    createdBy: s.currentUserId,
   }
   store.update((st) => {
     st.estimates.unshift(est)
@@ -121,7 +122,7 @@ function estimateEditor(est: Estimate): HTMLElement {
         }, icon('mail', 15), 'Email to customer')
       : null,
     canEdit && est.status === 'sent'
-      ? h('button', { class: 'btn btn-ghost btn-sm', type: 'button', onclick: () => { mutate((e) => { e.status = 'approved' }); toast('Marked approved — nice') } }, icon('check', 15), 'Mark approved')
+      ? h('button', { class: 'btn btn-ghost btn-sm', type: 'button', onclick: () => { mutate((e) => { e.status = 'approved'; e.soldBy = e.soldBy ?? store.state.currentUserId }); toast('Marked approved — nice') } }, icon('check', 15), 'Mark approved')
       : null,
     canEdit && est.status === 'sent'
       ? h('button', { class: 'btn btn-ghost btn-sm', type: 'button', onclick: () => { mutate((e) => { e.status = 'declined' }); toast('Marked declined', 'warn') } }, 'Mark declined')

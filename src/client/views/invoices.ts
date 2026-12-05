@@ -46,6 +46,8 @@ export function createInvoiceFromEstimate(est: Estimate): Invoice | null {
     taxPct: est.taxPct,
     notes: est.notes,
     payments: [],
+    createdBy: s.currentUserId,
+    soldBy: est.soldBy ?? est.createdBy ?? s.currentUserId,
   }
   store.update((st) => {
     st.invoices.unshift(invoice)
@@ -159,6 +161,7 @@ export function openPaymentGate(invoice: Invoice): void {
             amount: value,
             method,
             ref: ref.value.trim() || `${method}_${Math.random().toString(36).slice(2, 8)}`,
+            collectedBy: s.currentUserId,
           })
           found.status = invoiceBalance(found) <= 0.01 ? 'paid' : 'partial'
           nowPaid = found.status === 'paid'
@@ -367,6 +370,7 @@ export function newInvoice(): void {
           taxPct: store.state.settings.taxPct,
           notes: '',
           payments: [],
+          createdBy: store.state.currentUserId,
         }
         store.update((s) => {
           s.invoices.unshift(invoice)

@@ -4,6 +4,41 @@ import type { CatalogItem } from '../types.ts'
 import { avatar, badge, fmtDay, h, icon, money, money0, todayISO } from '../ui.ts'
 import { custName, invoiceIsOverdue, miniBarChart, pageHead, statCard } from './common.ts'
 
+let techFrom = ''
+let techTo = ''
+
+function techReportPanel(): HTMLElement | null {
+  const s = store.state
+  const role = store.meta?.role ?? (store.isLive ? '' : 'owner')
+  if (store.isLive && role !== 'owner' && role !== 'admin') return null
+  const inRange = (d: string) => (!techFrom || d >= techFrom) && (!techTo || d <= techTo)
+  const jobTech = (jobId: string | null) => s.jobs.find((j) => j.id === jobId)?.techId ?? null
+  const rows = s.users.map((u) => {
+    const jobs = s.jobs.filter((j) => j.techId === u.id && inRange(j.date))
+    const done = jobs.filter((j) => j.status === 'complete' || j.status === 'invoiced').length
+    const soldEst = s.estimates.filter((e) => (e.status === 'approved' || e.status === 'invoiced') && inRange(e.date) && (e.soldBy ?? e.createdBy ?? jobTech(e.jobId)) === u.id)
+    const invs = s.invoices.filter((i) => inRange(i.date) && (i.soldBy ?? i.createdBy ?? jobTech(i.jobId)) === u.id)
+    const collected = s.invoices.flatMap((i) => i.payments.filter((p) => inRange(p.at.slice(0, 10)) && (p.collectedBy ?? i.soldBy ?? i.createdBy ?? jobTech(i.jobId)) === u.id)).reduce((t, p) => t + p.amount, 0)
+    return { u, assigned: jobs.length, done, soldCount: soldEst.length, sold: soldEst.reduce((t, e) => t + total(e), 0), billed: invs.reduce((t, i) => t + total(i), 0), collected }
+  }).filter((r) => r.assigned || r.soldCount || r.billed || r.collected)
+  const dateInput = (label: string, val: string, set: (v: string) => void) => {
+    const input = h('input', { type: 'date', value: val, class: 'input', onchange: () => { set(input.value); store.emit() } }) as HTMLInputElement
+    return h('label', { class: 'field' }, h('span', { class: 'field-label' }, label), input)
+  }
+  return h('section', { class: 'panel' },
+    h('div', { class: 'panel-head' }, h('h2', null, 'Per-technician production'), badge('Owner / admin', 'neutral')),
+    h('p', { class: 'muted small' }, 'Who sold what, who ran what, who collected what. Sales credit the estimate seller, then its creator, then the job tech.'),
+    h('div', { class: 'form-grid' }, dateInput('From', techFrom, (v) => { techFrom = v }), dateInput('To', techTo, (v) => { techTo = v })),
+    rows.length ? h('div', { class: 'table' },
+      h('div', { class: 'table-row simple' }, h('b', null, 'Technician'), h('span', { class: 'muted small' }, 'Jobs done/assigned · Sold · Billed · Collected')),
+      ...rows.map((r) => h('div', { class: 'table-row simple' },
+        h('div', { class: 'cell-person' }, avatar(r.u.name, r.u.color, 30), h('b', null, r.u.name)),
+        h('span', { class: 'muted small' }, `${r.done}/${r.assigned} jobs · ${r.soldCount} sold ${money0(r.sold)} · billed ${money0(r.billed)} · collected ${money0(r.collected)}`),
+      )),
+    ) : h('p', { class: 'muted small' }, 'No production in this range yet.'),
+  )
+}
+
 export function reportsView(): HTMLElement {
   const s = store.state
   const today = todayISO()
@@ -89,6 +124,7 @@ export function reportsView(): HTMLElement {
       statCard('Close rate', `${closeRate}%`, `${decided.length} estimates decided`, ''),
       statCard('Average ticket', money0(avgTicket), `${jobsDone} jobs closed`, ''),
     ),
+    techReportPanel(),
     h(
       'div',
       { class: 'dash-grid' },

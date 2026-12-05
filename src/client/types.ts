@@ -129,6 +129,8 @@ export interface Estimate {
   discountPct: number
   taxPct: number
   notes: string
+  createdBy?: string
+  soldBy?: string
 }
 
 export type InvoiceStatus = 'draft' | 'sent' | 'partial' | 'paid'
@@ -139,6 +141,7 @@ export interface Payment {
   amount: number
   method: PaymentMethod
   ref: string
+  collectedBy?: string
 }
 
 export type PaymentMethod = 'stripe' | 'paypal' | 'ach' | 'check' | 'cash'
@@ -156,6 +159,8 @@ export interface Invoice {
   taxPct: number
   notes: string
   payments: Payment[]
+  createdBy?: string
+  soldBy?: string
 }
 
 export interface Message {
