@@ -657,6 +657,15 @@
 .aging-row.tone-bad { background: #fdf4f1; }
 .aging-row.tone-warn { background: #fdf9ee; }
 .aging-foot { margin-top: 8px; }
+.tech-table .tech-row { grid-template-columns: minmax(0, 1fr) minmax(0, auto); }
+.tech-row .cell-person { min-width: 0; }
+.tech-row .cell-person b { min-width: 0; overflow-wrap: anywhere; }
+.tech-stats { min-width: 0; text-align: right; overflow-wrap: anywhere; }
+@media (max-width: 640px) {
+  .tech-table .tech-row { grid-template-columns: minmax(0, 1fr); gap: 4px; align-items: start; }
+  .tech-stats { text-align: left; padding-left: 39px; }
+  .tech-head .tech-stats { padding-left: 0; }
+}
 
 /* ---------- responsive app ---------- */
 .rail-scrim { display: none; }
