@@ -288,9 +288,9 @@ function compareSection(): HTMLElement {
       h(
         'div',
         { class: 'compare-card' },
-        h('span', { class: 'eyebrow' }, 'Every seat included'),
-        h('div', { class: 'price-line' }, h('b', null, '$0'), h('span', null, 'while we build')),
-        h('p', null, 'No price yet. The demo below is the whole product, running on sample data. When it ships, it ships flat — owner, office, crew, all in.'),
+        h('span', { class: 'eyebrow' }, 'Founders price — every seat included'),
+        h('div', { class: 'price-line' }, h('b', null, '$15'), h('span', null, '/month, billed annually ($180/yr)')),
+        h('p', null, 'Founders lock $15 for life while the account stays active. Standard price rises to $28, then $35 — founders keep $15. Flat, whole crew: owner, office, crew, all in. Free to start: 10 customers, 5 documents a month.'),
         h(
           'ul',
           { class: 'price-list' },

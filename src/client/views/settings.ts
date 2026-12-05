@@ -125,7 +125,7 @@ export function settingsView(): HTMLElement {
               'div',
               { class: 'panel-head' },
               h('h2', null, 'Billing'),
-              badge(billingPlan === 'best' ? 'Ledgerline · $39/mo or $390/yr' : billingPlan === 'free' ? 'Free plan' : billingPlan, 'neutral'),
+              badge(billingPlan === 'best' ? 'Founders · $15/mo billed annually' : billingPlan === 'free' ? 'Free plan' : billingPlan, 'neutral'),
             ),
             h('p', { class: 'muted small' }, billingStatus === 'active' ? 'Your subscription is active.' : billingStatus === 'free' ? 'You are on the free plan.' : `Status: ${billingStatus}`),
             billingTrial?.active && billingTrial.endsAt
@@ -145,11 +145,11 @@ export function settingsView(): HTMLElement {
                   )
                 : h(
                     'button',
-                    { class: 'btn btn-primary', type: 'button', onclick: () => void openBillingUrl('subscribe', { period: 'month' }) },
-                    'Subscribe — $39/mo',
+                    { class: 'btn btn-primary', type: 'button', onclick: () => void openBillingUrl('subscribe', { period: 'year' }) },
+                    'Subscribe — founders $15/mo, billed annually ($180/yr)',
                   ),
             ),
-            h('p', { class: 'fine' }, 'Billing runs through Stripe. Renewal dates and invoices live in the Stripe billing portal.'),
+            h('p', { class: 'fine' }, 'Founders price is locked for life while your account stays active. Standard price rises to $28, then $35 — founders keep $15. Billing runs through Stripe; renewal dates and invoices live in the Stripe billing portal.'),
           )
         : null,
 

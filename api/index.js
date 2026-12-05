@@ -680,6 +680,8 @@ module.exports = async (req, res) => {
             stripeCustomerId: d.customer || prev.stripeCustomerId || "",
             subscriptionId: d.subscription || prev.subscriptionId || "",
             startedAt: prev.startedAt || Date.now(),
+            founders: prev.founders || md.founders === "1",
+            foundersRateCents: prev.foundersRateCents || (md.founders === "1" ? Number(md.foundersRateCents || 18000) : undefined),
           }));
         }
         return json(res, 200, { ok: true });
@@ -1324,10 +1326,15 @@ module.exports = async (req, res) => {
             if (isDemoTenant(tenantId)) return err(res, 400, "Billing is disabled in the demo — every plan is already unlocked.");
             const sk = process.env.STRIPE_SECRET_KEY;
             if (!sk) return err(res, 500, "Billing is not connected yet.");
-            /* One plan, priced here rather than in a Stripe price ID, so the amount
-               can never drift from what the app says. 39/mo or 390/yr by default. */
-            const period = ["year", "6mo"].includes(String(body.period || "")) ? "year" : "month";
-            const cents = period === "year" ? Number(process.env.PLAN_PRICE_YEAR_CENTS || 39000) : Number(process.env.PLAN_PRICE_CENTS || 3900);
+            /* Founders pricing (Leon, 2026-12-05): $15/mo billed annually
+               ($180/yr), locked for life while the account stays active.
+               Standard price later steps to $28, then $35 — founders keep
+               $180 via the grandfather flag set in stripe-confirm. Priced
+               inline so the amount can't drift from what the app says.
+               NOTE: PLAN_PRICE_YEAR_CENTS env (39000) is intentionally not
+               read for the founders annual price. */
+            const period = "year";
+            const cents = Number(process.env.FOUNDERS_PRICE_YEAR_CENTS || 18000);
             const origin = baseUrl(req);
             /* If a real Stripe price exists, use it. Otherwise build the price inline,
                which works immediately but makes Stripe create a product per checkout. */
@@ -1339,7 +1346,7 @@ module.exports = async (req, res) => {
                 "line_items[0][price_data][unit_amount]": String(cents),
                 "line_items[0][price_data][recurring][interval]": period,
                 "line_items[0][price_data][product_data][name]": "Ledgerline",
-                "line_items[0][price_data][product_data][description]": "White-label estimates, invoices and a customer portal. Whole crew, one price.",
+                "line_items[0][price_data][product_data][description]": "Founders price: $15/month billed annually, locked for life while your account stays active. Whole crew, unlimited customers and documents.",
               };
             const form = new URLSearchParams({
               mode: "subscription",
@@ -1350,6 +1357,8 @@ module.exports = async (req, res) => {
               "metadata[tenantId]": tenantId,
               "metadata[plan]": "best",
               "metadata[period]": period,
+              "metadata[founders]": "1",
+              "metadata[foundersRateCents]": String(cents),
               "subscription_data[metadata][tenantId]": tenantId,
             });
             const r = await fetch("https://api.stripe.com/v1/checkout/sessions", { method: "POST", headers: { Authorization: "Bearer " + sk, "Content-Type": "application/x-www-form-urlencoded" }, body: form.toString() });
