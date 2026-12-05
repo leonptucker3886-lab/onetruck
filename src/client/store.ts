@@ -317,7 +317,7 @@ class Store {
       }
       const b = before.settings
       const a = after.settings
-      if (b.companyName !== a.companyName || b.phone !== a.phone || b.email !== a.email || b.taxPct !== a.taxPct) {
+      if (b.companyName !== a.companyName || b.phone !== a.phone || b.email !== a.email || b.taxPct !== a.taxPct || b.invoiceTerms !== a.invoiceTerms || b.netDays !== a.netDays) {
         await api('savesettings', { body: toApiSave('settings', a) })
       }
       if (JSON.stringify(before.reviewSettings) !== JSON.stringify(after.reviewSettings)) {

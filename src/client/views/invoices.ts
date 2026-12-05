@@ -1,6 +1,7 @@
 import { store } from '../store.ts'
 import { api } from '../api.ts'
 import { invoiceBalance, paidTotal, total, uid } from '../seed.ts'
+import { netDaysFromTerms } from '../types.ts'
 import type { Estimate, Invoice, PaymentMethod } from '../types.ts'
 import {
   badge,
@@ -39,7 +40,8 @@ export function createInvoiceFromEstimate(est: Estimate): Invoice | null {
     customerId: est.customerId,
     jobId: est.jobId,
     date: todayISO(),
-    due: addDaysISO(todayISO(), 14),
+    due: addDaysISO(todayISO(), netDaysFromTerms(est.terms ?? '') ?? s.settings.netDays),
+    terms: est.terms ?? s.settings.invoiceTerms,
     status: 'sent',
     lines: est.lines.map((l) => ({ ...l, id: uid('ln') })),
     discountPct: est.discountPct,
@@ -231,9 +233,24 @@ function invoiceEditor(invoice: Invoice): HTMLElement {
     }
   }
 
+  const termsInput = textInput(invoice.terms ?? store.state.settings.invoiceTerms, 'Net 14 · 2% monthly after due')
+  termsInput.disabled = !canEdit
+  termsInput.addEventListener('change', () =>
+    mutate((i) => {
+      i.terms = termsInput.value.trim()
+      const net = netDaysFromTerms(i.terms)
+      if (net !== null && i.date) i.due = addDaysISO(i.date, net)
+    }),
+  )
   const dateInput = textInput(invoice.date, '', 'date')
   dateInput.disabled = !canEdit
-  dateInput.addEventListener('change', () => mutate((i) => { i.date = dateInput.value }))
+  dateInput.addEventListener('change', () =>
+    mutate((i) => {
+      i.date = dateInput.value
+      const net = netDaysFromTerms(i.terms ?? '') ?? store.state.settings.netDays
+      if (i.date) i.due = addDaysISO(i.date, net)
+    }),
+  )
   const dueInput = textInput(invoice.due, '', 'date')
   dueInput.disabled = !canEdit
   dueInput.addEventListener('change', () => mutate((i) => { i.due = dueInput.value }))
@@ -297,7 +314,7 @@ function invoiceEditor(invoice: Invoice): HTMLElement {
       h('div', null, h('span', { class: 'field-label' }, 'Job'), h('b', { class: 'meta-strong' }, job ? job.title : 'Standalone invoice')),
       h('div', null, h('span', { class: 'field-label' }, 'Invoice date'), dateInput),
       h('div', null, h('span', { class: 'field-label' }, 'Due'), dueInput),
-      h('div', null, h('span', { class: 'field-label' }, 'Terms'), h('b', { class: 'meta-strong' }, 'Net 14 · 2% monthly after due')),
+      h('div', { class: 'doc-terms' }, h('span', { class: 'field-label' }, 'Terms'), termsInput),
     ),
     lineTable(
       invoice.lines,
@@ -363,7 +380,8 @@ export function newInvoice(): void {
           customerId: customer.id,
           jobId: null,
           date: todayISO(),
-          due: addDaysISO(todayISO(), 14),
+          due: addDaysISO(todayISO(), store.state.settings.netDays),
+          terms: store.state.settings.invoiceTerms,
           status: 'draft',
           lines: [],
           discountPct: 0,

@@ -447,6 +447,8 @@ export function createInitialState(): State {
       phone: '(518) 555-0110',
       email: 'office@onetruck.example',
       taxPct: 8,
+      invoiceTerms: 'Net 14 · 2% monthly after due',
+      netDays: 14,
       payments: { stripe: true, paypal: true, ach: true },
     },
     currentUserId: 'u_marcus',

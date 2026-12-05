@@ -66,7 +66,7 @@ export function lineTable(
         ),
       ),
       h('div', { class: 'line-cell qty' }, h('span', { class: 'cell-label' }, 'Qty'), qty),
-      h('div', { class: 'line-cell price' }, h('span', { class: 'cell-label' }, 'Price'), h('span', { class: 'money-input' }, '$', price)),
+      h('div', { class: 'line-cell price' }, h('span', { class: 'cell-label' }, 'Price'), h('span', { class: 'money-input' }, price)),
       h('b', { class: 'line-total' }, money(line.qty * line.price)),
       canEdit
         ? h(

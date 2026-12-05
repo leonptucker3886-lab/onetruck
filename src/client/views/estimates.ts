@@ -41,6 +41,7 @@ export function createEstimateFor(customerId?: string, jobId?: string): void {
     discountPct: 0,
     taxPct: s.settings.taxPct,
     notes: '',
+    terms: s.settings.invoiceTerms,
     createdBy: s.currentUserId,
   }
   store.update((st) => {
@@ -163,6 +164,10 @@ function estimateEditor(est: Estimate): HTMLElement {
   dateInput.disabled = !canEdit
   dateInput.addEventListener('change', () => mutate((e) => { e.date = dateInput.value }))
 
+  const termsInput = textInput(est.terms ?? store.state.settings.invoiceTerms, 'Net 14 · 2% monthly after due')
+  termsInput.disabled = !canEdit
+  termsInput.addEventListener('change', () => mutate((e) => { e.terms = termsInput.value.trim() }))
+
   const taxInput = textInput(String(est.taxPct), '', 'number')
   taxInput.disabled = !canEdit
   taxInput.classList.add('inline-num')
@@ -189,6 +194,7 @@ function estimateEditor(est: Estimate): HTMLElement {
       h('div', null, h('span', { class: 'field-label' }, 'Attach to job'), jobSelect),
       h('div', null, h('span', { class: 'field-label' }, 'Date'), dateInput),
       h('div', null, h('span', { class: 'field-label' }, 'Prepared by'), h('b', { class: 'meta-strong' }, userName(store.state.currentUserId))),
+      h('div', { class: 'doc-terms' }, h('span', { class: 'field-label' }, 'Terms'), termsInput),
       customer ? h('div', { class: 'doc-address' }, h('span', { class: 'field-label' }, 'Service address'), h('b', null, customer.address), h('span', { class: 'muted small' }, customer.contact)) : null,
     ),
     lineTable(

@@ -43,6 +43,8 @@ export function settingsView(): HTMLElement {
   const phone = textInput(s.settings.phone, '', 'tel')
   const email = textInput(s.settings.email, '', 'email')
   const tax = textInput(String(s.settings.taxPct), '', 'number')
+  const terms = textInput(s.settings.invoiceTerms, 'Net 14 · 2% monthly after due')
+  const netDays = textInput(String(s.settings.netDays), '', 'number')
 
   const saveProfile = (): void => {
     store.update((st) => {
@@ -51,6 +53,8 @@ export function settingsView(): HTMLElement {
       st.settings.phone = phone.value
       st.settings.email = email.value
       st.settings.taxPct = Math.max(0, Number(tax.value) || 0)
+      st.settings.invoiceTerms = terms.value.trim()
+      st.settings.netDays = Math.min(365, Math.max(0, Math.round(Number(netDays.value) || 0)))
     })
     toast('Company profile saved')
   }
@@ -114,6 +118,8 @@ export function settingsView(): HTMLElement {
           field('Phone', phone),
           field('Email', email),
           field('Default tax %', tax),
+          field('Default invoice terms', terms, 'Shows on new invoices and estimates; editable on each one'),
+          field('Net days (due date)', netDays, 'New invoices are due this many days after the invoice date'),
         ),
         h('button', { class: 'btn btn-primary', type: 'button', onclick: saveProfile }, 'Save profile'),
       ),

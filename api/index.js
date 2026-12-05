@@ -1060,6 +1060,7 @@ module.exports = async (req, res) => {
                 taxPct: b.taxPct !== undefined ? Math.min(100, Math.max(0, Number(b.taxPct) || 0)) : est.taxPct,
                 jobId: b.jobId !== undefined ? String(b.jobId) : est.jobId,
                 notes: b.notes !== undefined ? clip(b.notes, 4000) : est.notes,
+                terms: b.terms !== undefined ? clip(b.terms, 500) : est.terms,
                 date: /^\d{4}-\d{2}-\d{2}$/.test(String(b.date || "")) ? String(b.date) : est.date,
               });
               if (Array.isArray(b.lines)) {
@@ -1111,6 +1112,7 @@ module.exports = async (req, res) => {
               if (Array.isArray(b.lines)) inv.items = b.lines;
               else if (Array.isArray(b.items)) inv.items = b.items;
               if (b.number !== undefined) inv.number = clip(b.number, 40);
+              if (b.terms !== undefined) inv.terms = clip(b.terms, 500);
               if (b.discountPct !== undefined) inv.discountPct = Math.min(100, Math.max(0, Number(b.discountPct) || 0));
               if (b.taxPct !== undefined) inv.taxPct = Math.min(100, Math.max(0, Number(b.taxPct) || 0));
               if (/^\d{4}-\d{2}-\d{2}$/.test(String(b.date || ""))) inv.date = String(b.date);
@@ -1539,6 +1541,8 @@ module.exports = async (req, res) => {
                 name: String(b.business.name || "").trim(), phone: String(b.business.phone || "").trim(),
                 email: String(b.business.email || "").trim(), address: String(b.business.address || "").trim(),
                 taxPct: b.business.taxPct !== undefined && isFinite(Number(b.business.taxPct)) ? Number(b.business.taxPct) : cur.taxPct,
+                invoiceTerms: b.business.invoiceTerms !== undefined ? String(b.business.invoiceTerms || "").trim().slice(0, 500) : cur.invoiceTerms,
+                netDays: b.business.netDays !== undefined && isFinite(Number(b.business.netDays)) ? Math.min(365, Math.max(0, Math.round(Number(b.business.netDays)))) : cur.netDays,
               })));
             }
             if (b.style) await setSetting(`t:${tenantId}:docstyle`, JSON.stringify({ template: b.style.template || "classic", accent: b.style.accent || "" }));

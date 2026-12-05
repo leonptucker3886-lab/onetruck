@@ -132,6 +132,7 @@ export interface Estimate {
   discountPct: number
   taxPct: number
   notes: string
+  terms?: string
   createdBy?: string
   soldBy?: string
 }
@@ -161,6 +162,7 @@ export interface Invoice {
   discountPct: number
   taxPct: number
   notes: string
+  terms?: string
   payments: Payment[]
   createdBy?: string
   soldBy?: string
@@ -255,12 +257,23 @@ export interface ReviewSettings {
 export const DEFAULT_REVIEW_TEMPLATE =
   'Thanks for choosing {business}, {customer}! Would you leave us a quick Google review? It helps a small crew more than you know: {link}'
 
+export const DEFAULT_TERMS = 'Net 14 · 2% monthly after due'
+export const DEFAULT_NET_DAYS = 14
+
+/** Net days named in a terms string ("Net 30 …"), else null. */
+export const netDaysFromTerms = (terms: string): number | null => {
+  const m = /net\s*(\d{1,3})/i.exec(terms)
+  return m ? Math.min(365, Number(m[1])) : null
+}
+
 export interface Settings {
   companyName: string
   tagline: string
   phone: string
   email: string
   taxPct: number
+  invoiceTerms: string
+  netDays: number
   payments: Record<'stripe' | 'paypal' | 'ach', boolean>
 }
 

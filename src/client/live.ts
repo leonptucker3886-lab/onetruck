@@ -181,6 +181,7 @@ export function fromApiState(api: ApiState, teamUsers: TeamUser[], apiRoles: Rec
     discountPct: num(e.discountPct, 0),
     taxPct: num(e.taxPct, 0),
     notes: str(e.notes),
+    terms: str(e.terms) || undefined,
   }))
 
   const invoices: Invoice[] = (api.invoices ?? []).map((inv) => {
@@ -215,6 +216,8 @@ export function fromApiState(api: ApiState, teamUsers: TeamUser[], apiRoles: Rec
       discountPct,
       taxPct,
       notes: str(inv.notes),
+      // Invoices created before terms were editable keep the old hardcoded terms.
+      terms: str(inv.terms) || 'Net 14 · 2% monthly after due',
       payments,
     }
   })
@@ -375,6 +378,8 @@ export function fromApiState(api: ApiState, teamUsers: TeamUser[], apiRoles: Rec
       phone: str(business.phone),
       email: str(business.email),
       taxPct: num(business.taxPct, 8),
+      invoiceTerms: str(business.invoiceTerms) || 'Net 14 · 2% monthly after due',
+      netDays: Math.min(365, Math.max(0, num(business.netDays, 14))),
       payments: { stripe: true, paypal: false, ach: false },
     },
     currentUserId: 'owner',
@@ -404,6 +409,7 @@ export function toApiSave(kind: string, record: unknown): Record<string, unknown
         discountPct: e.discountPct,
         taxPct: e.taxPct,
         notes: e.notes,
+        terms: e.terms ?? '',
         lines: e.lines,
         title: 'Estimate ' + e.number,
         tax: taxAmount(e),
@@ -422,6 +428,7 @@ export function toApiSave(kind: string, record: unknown): Record<string, unknown
         discountPct: i.discountPct,
         taxPct: i.taxPct,
         notes: i.notes,
+        terms: i.terms ?? '',
         lines: i.lines,
         tax: taxAmount(i),
         payments: i.payments.map((p) => ({ amount: p.amount, method: p.method, at: p.at, ref: p.ref })),
@@ -447,7 +454,7 @@ export function toApiSave(kind: string, record: unknown): Record<string, unknown
     }
     case 'settings': {
       const s = r as unknown as Settings
-      return { business: { name: s.companyName, phone: s.phone, email: s.email, taxPct: s.taxPct } }
+      return { business: { name: s.companyName, phone: s.phone, email: s.email, taxPct: s.taxPct, invoiceTerms: s.invoiceTerms, netDays: s.netDays } }
     }
     default:
       return { ...(r as Record<string, unknown>) }
