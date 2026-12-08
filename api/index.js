@@ -548,7 +548,7 @@ module.exports = async (req, res) => {
           "Vary": "Origin",
         };
         if (req.method === "OPTIONS") { res.statusCode = 204; for (const [k, v] of Object.entries(cors)) res.setHeader(k, v); return res.end(); }
-        if (req.method !== "POST") return err(res, 405, "POST only.", cors);
+        if (req.method !== "POST") return json(res, 405, { error: "POST only." }, cors);
         // Honeypot: real people never fill this. Pretend success, store nothing.
         if (clip(body.website, 200)) return json(res, 200, { ok: true }, cors);
         const app = {
@@ -577,12 +577,12 @@ module.exports = async (req, res) => {
         if (!app.pain) missing.push("your biggest paperwork or operations pain");
         if (!app.documentConsent) missing.push("willingness to document the experience");
         if (!app.dataConsent) missing.push("permission to use feedback/performance data to tune the app");
-        if (missing.length) return err(res, 400, "Please add: " + missing.join(", ") + ".", cors);
+        if (missing.length) return json(res, 400, { error: "Please add: " + missing.join(", ") + "." }, cors);
         // Basic rate limit: 5 applications per IP per hour (IP stored only as a hash).
         const ip = String(req.headers["x-forwarded-for"] || "").split(",")[0].trim() || "unknown";
         const rlKey = "start90:rl:" + crypto.createHash("sha256").update(ip).digest("hex").slice(0, 24) + ":" + new Date().toISOString().slice(0, 13);
         const rlCount = Number(await getSetting(rlKey) || 0);
-        if (rlCount >= 5) return err(res, 429, "Too many applications from this connection. Please try again later, or email Leon directly.", cors);
+        if (rlCount >= 5) return json(res, 429, { error: "Too many applications from this connection. Please try again later, or email Leon directly." }, cors);
         await setSetting(rlKey, String(rlCount + 1));
         const id = uid();
         const record = Object.assign({}, app, { status: "pending", source: "start-my-90", createdAt: Date.now() });
