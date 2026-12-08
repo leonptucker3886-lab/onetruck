@@ -535,6 +535,87 @@ module.exports = async (req, res) => {
         return res.end();
       }
 
+      case "start90": {
+        // Founder Dev "Start my 90" application from onetruck.leonlink.net/start-my-90/.
+        // Manual approval only: stores the application and emails Leon. No account
+        // is created and no code is validated here — Leon approves and sets up
+        // details personally. This program is helped by AI (Field Marshall),
+        // which is disclosed on the page; approval is Leon's alone.
+        const cors = {
+          "Access-Control-Allow-Origin": "https://onetruck.leonlink.net",
+          "Access-Control-Allow-Methods": "POST, OPTIONS",
+          "Access-Control-Allow-Headers": "Content-Type",
+          "Vary": "Origin",
+        };
+        if (req.method === "OPTIONS") { res.statusCode = 204; for (const [k, v] of Object.entries(cors)) res.setHeader(k, v); return res.end(); }
+        if (req.method !== "POST") return err(res, 405, "POST only.", cors);
+        // Honeypot: real people never fill this. Pretend success, store nothing.
+        if (clip(body.website, 200)) return json(res, 200, { ok: true }, cors);
+        const app = {
+          ownerName: clip(body.ownerName, 120),
+          businessName: clip(body.businessName, 160),
+          trade: clip(body.trade, 80),
+          location: clip(body.location, 120),
+          teamSize: clip(body.teamSize, 40),
+          email: clip(body.email, 160).toLowerCase(),
+          phone: clip(body.phone, 40),
+          currentSoftware: clip(body.currentSoftware, 160),
+          pain: clip(body.pain, 2000),
+          heard: clip(body.heard, 200),
+          code: clip(body.code, 80),
+          documentConsent: body.documentConsent === true,
+          dataConsent: body.dataConsent === true,
+          quoteConsent: body.quoteConsent === true,
+        };
+        const missing = [];
+        if (!app.ownerName) missing.push("your name");
+        if (!app.businessName) missing.push("business name");
+        if (!app.trade) missing.push("trade");
+        if (!app.location) missing.push("city and state");
+        if (!app.teamSize) missing.push("team size");
+        if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(app.email)) missing.push("a valid email");
+        if (!app.pain) missing.push("your biggest paperwork or operations pain");
+        if (!app.documentConsent) missing.push("willingness to document the experience");
+        if (!app.dataConsent) missing.push("permission to use feedback/performance data to tune the app");
+        if (missing.length) return err(res, 400, "Please add: " + missing.join(", ") + ".", cors);
+        // Basic rate limit: 5 applications per IP per hour (IP stored only as a hash).
+        const ip = String(req.headers["x-forwarded-for"] || "").split(",")[0].trim() || "unknown";
+        const rlKey = "start90:rl:" + crypto.createHash("sha256").update(ip).digest("hex").slice(0, 24) + ":" + new Date().toISOString().slice(0, 13);
+        const rlCount = Number(await getSetting(rlKey) || 0);
+        if (rlCount >= 5) return err(res, 429, "Too many applications from this connection. Please try again later, or email Leon directly.", cors);
+        await setSetting(rlKey, String(rlCount + 1));
+        const id = uid();
+        const record = Object.assign({}, app, { status: "pending", source: "start-my-90", createdAt: Date.now() });
+        await putRecord("start90", id, record);
+        const lines = [
+          `Owner: ${app.ownerName}`,
+          `Business: ${app.businessName}`,
+          `Trade: ${app.trade}`,
+          `Location: ${app.location}`,
+          `Team size: ${app.teamSize}`,
+          `Email: ${app.email}`,
+          app.phone ? `Phone: ${app.phone}` : "",
+          app.currentSoftware ? `Current software/paper: ${app.currentSoftware}` : "",
+          `Biggest pain: ${app.pain}`,
+          app.heard ? `How they heard: ${app.heard}` : "",
+          app.code ? `Code from another business: ${app.code} (not validated — check personally)` : "",
+          `Document experience: ${app.documentConsent ? "yes" : "no"} · Data to tune app: ${app.dataConsent ? "yes" : "no"} · Quote permission: ${app.quoteConsent ? "yes" : "no"}`,
+          `Application ID: ${id}`,
+          "Manual approval only — no account was created. Reply to this email to reach the applicant.",
+        ].filter(Boolean);
+        const mail = brandedEmail({
+          businessName: app.businessName,
+          heading: "Start my 90 application",
+          paragraphs: lines,
+          ctaLabel: "Open the roadmap",
+          ctaUrl: "https://onetruck.leonlink.net/roadmap/",
+        });
+        const emailedLeon = await sendEmail("leonptucker3886@gmail.com", `Start my 90 application — ${app.businessName}`, mail.html, { text: mail.text, replyTo: app.email });
+        const emailedAi = await sendEmail("fmarsh@muse.ai", `Start my 90 application — ${app.businessName}`, mail.html, { text: mail.text, replyTo: app.email });
+        await putRecord("start90", id, Object.assign({}, record, { emailedLeon, emailedAi }));
+        return json(res, 200, { ok: true, id }, cors);
+      }
+
       case "funnel-stats": {
         // Owner-visible counts, last 30 days. Gated by CRON_SECRET header
         // or any signed-in owner? Keep simple: CRON_SECRET bearer.
