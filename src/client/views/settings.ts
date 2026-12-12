@@ -131,9 +131,9 @@ export function settingsView(): HTMLElement {
               'div',
               { class: 'panel-head' },
               h('h2', null, 'Billing'),
-              badge(billingPlan === 'best' ? 'Founders · $15/mo billed annually' : billingPlan === 'free' ? 'Free plan' : billingPlan, 'neutral'),
+              badge(billingStatus === 'active' ? '$15/month for life' : 'Payment required', 'neutral'),
             ),
-            h('p', { class: 'muted small' }, billingStatus === 'active' ? 'Your subscription is active.' : billingStatus === 'free' ? 'You are on the free plan.' : `Status: ${billingStatus}`),
+            h('p', { class: 'muted small' }, billingStatus === 'active' ? 'Your subscription is active — $15/month for life.' : 'No active subscription yet. Ledgerline is $15/month, paid monthly.'),
             billingTrial?.active && billingTrial.endsAt
               ? h('p', { class: 'muted small' }, `Trial ends ${new Date(billingTrial.endsAt).toLocaleDateString()}.`)
               : null,
@@ -151,11 +151,11 @@ export function settingsView(): HTMLElement {
                   )
                 : h(
                     'button',
-                    { class: 'btn btn-primary', type: 'button', onclick: () => void openBillingUrl('subscribe', { period: 'year' }) },
-                    'Subscribe — founders $15/mo, billed annually ($180/yr)',
+                    { class: 'btn btn-primary', type: 'button', onclick: () => void openBillingUrl('subscribe', {}) },
+                    'Subscribe — $15/month',
                   ),
             ),
-            h('p', { class: 'fine' }, 'Founders price is locked for life while your account stays active. Standard price rises to $28, then $35 — founders keep $15. Billing runs through Stripe; renewal dates and invoices live in the Stripe billing portal.'),
+            h('p', { class: 'fine' }, '$15/month for life while your account stays active, paid monthly. Billing runs through Stripe; renewal dates and invoices live in the Stripe billing portal.'),
           )
         : null,
 

@@ -251,6 +251,10 @@ export function apiLogout(): Promise<{ ok: boolean }> {
   return apiRaw<{ ok: boolean }>('logout')
 }
 
+export function apiSubscribe(): Promise<{ url?: string }> {
+  return apiRaw<{ url?: string }>('subscribe', { body: {} })
+}
+
 export function apiState<T = unknown>(): Promise<T> {
   return api<T>('state')
 }

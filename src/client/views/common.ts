@@ -37,7 +37,7 @@ export function paidBanner(feature: string): HTMLElement | null {
       'div',
       { class: 'hint-bar' },
       icon('check', 15),
-      h('span', null, `${feature} is included free with every paid plan (founders $15/mo billed annually). Try it here in the demo — nothing is sent.`),
+      h('span', null, `${feature} is included with Ledgerline — $15/month for life. Try it here in the demo — nothing is sent.`),
     )
   }
   if (!access.allowed) {
@@ -48,7 +48,7 @@ export function paidBanner(feature: string): HTMLElement | null {
       h(
         'p',
         { class: 'muted small' },
-        'Free workspaces can look, but creating and sending needs a subscription. Founders pricing is $15/mo billed annually ($180/yr), locked for life while the account stays active — whole crew included.',
+        'Ledgerline is $15/month for life, paid monthly — whole crew included, unlimited customers and documents.',
       ),
       h(
         'button',

@@ -2,7 +2,7 @@ import '@fontsource-variable/space-grotesk/index.css'
 import '@fontsource-variable/inter/index.css'
 import './style.css'
 import { store, type Section } from './store.ts'
-import { api, llInit } from './api.ts'
+import { api, apiSubscribe, llInit } from './api.ts'
 import { appView } from './app.ts'
 import { marketingView } from './views/marketing.ts'
 import { authView, type AuthMode } from './views/auth.ts'
@@ -114,6 +114,32 @@ async function render(force = false): Promise<void> {
     }
   }
 
+  if (route.mode === 'app' && store.mode === 'live' && !store.paidAccess.allowed) {
+    // Paid-workspace gate: unpaid live workspaces get the paywall, not the app.
+    const wrap = document.createElement('div')
+    wrap.style.cssText = 'min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px;background:var(--bg,#f4f1e9)'
+    wrap.innerHTML = '<div class="card" style="width:100%;max-width:440px;padding:28px;text-align:center">'
+      + '<h1 style="font-size:24px;margin:0 0 8px">Ledgerline is $15/month</h1>'
+      + '<p style="color:var(--muted,#6d7276);font-size:14px;line-height:1.55">For life, while your account stays active. Whole crew included, unlimited customers and documents. Your workspace opens as soon as payment lands.</p>'
+      + '<button id="ll-pay-now" class="btn btn-primary" style="width:100%;justify-content:center;margin-top:14px">Pay $15/month — open my workspace</button>'
+      + '<p style="font-size:12.5px;color:var(--muted,#6d7276);margin-top:12px">Secure checkout by Stripe. Cancel anytime from Settings.</p>'
+      + '<p style="margin-top:10px"><a href="#/demo">Look around the demo instead</a> · <a href="#/login">Sign in</a></p></div>'
+    root!.replaceChildren(wrap)
+    document.body.classList.remove('in-app')
+    lastMode = 'app'
+    lastSection = null
+    wrap.querySelector('#ll-pay-now')?.addEventListener('click', async () => {
+      try {
+        const sub = await apiSubscribe()
+        if (sub.url) location.href = sub.url
+        else toast('Checkout did not return a link. Try again.', 'warn')
+      } catch (e) {
+        toast(e instanceof Error ? e.message : 'Checkout is not available right now.', 'warn')
+      }
+    })
+    return
+  }
+
   if (route.mode === 'demo' || route.mode === 'app') {
     if (route.section !== store.ui.section) {
       store.ui.section = route.section
@@ -195,13 +221,14 @@ if (portalMatch) {
     const sessionId = qs.get('session_id') as string
     history.replaceState(null, '', location.pathname)
     void (async () => {
+      const isSub = qs.get('sub') === 'ok'
       try {
         await api('stripe-confirm', { body: { session_id: sessionId } })
-        toast('Card payment confirmed')
+        toast(isSub ? 'Payment confirmed — workspace open.' : 'Card payment confirmed')
       } catch {
-        toast('Could not confirm that payment yet — check the invoice in a minute.', 'warn')
+        toast('Could not confirm that payment yet — give it a minute and sign in again.', 'warn')
       }
-      location.hash = '#/app/invoices'
+      location.hash = isSub ? '#/app/dashboard' : '#/app/invoices'
       void render(true)
     })()
   } else if (qs.get('connect')) {

@@ -37,7 +37,7 @@ export async function requestReview(
 ): Promise<boolean> {
   const access = store.paidAccess
   if (!access.allowed) {
-    if (trigger === 'manual') toast('Reviewline is included with a paid plan — founders $15/mo billed annually.', 'warn')
+    if (trigger === 'manual') toast('Reviewline is included with Ledgerline — $15/month for life.', 'warn')
     return false
   }
   const customer = store.state.customers.find((c) => c.id === customerId)

@@ -131,17 +131,10 @@ class Store {
   get paidAccess(): { allowed: boolean; demo: boolean; trial: boolean } {
     if (this.mode === 'demo') return { allowed: true, demo: true, trial: false }
     const billing = (this.meta?.billing ?? {}) as Record<string, unknown>
-    if (billing.billingEnabled === false || billing.billingEnabled === undefined) {
-      return { allowed: true, demo: false, trial: false }
-    }
     const plan = String(billing.plan ?? 'free')
-    const status = String(billing.status ?? 'free')
+    const status = String(billing.status ?? 'unpaid')
     if (['good', 'better', 'best'].includes(plan) && status === 'active') {
       return { allowed: true, demo: false, trial: false }
-    }
-    const trial = (billing.trial ?? null) as { endsAt?: number; active?: boolean } | null
-    if (trial && (trial.active || (trial.endsAt && Date.now() < trial.endsAt))) {
-      return { allowed: true, demo: false, trial: true }
     }
     return { allowed: false, demo: false, trial: false }
   }

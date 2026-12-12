@@ -1,4 +1,4 @@
-import { apiLogin, apiRequestReset, apiResetPassword, apiSignup } from '../api.ts'
+import { apiLogin, apiRequestReset, apiResetPassword, apiSignup, apiSubscribe } from '../api.ts'
 import { store } from '../store.ts'
 import { field, h, textInput, toast } from '../ui.ts'
 
@@ -128,19 +128,25 @@ function signupView(): HTMLElement {
             return
           }
           try {
-            const res = await apiSignup(b, e, p)
-            await goLiveAfterAuth(res.user)
+            await apiSignup(b, e, p)
+            // Pay per month, right now: straight to Stripe Checkout ($15/mo).
+            const sub = await apiSubscribe()
+            if (sub.url) {
+              location.href = sub.url
+              return
+            }
+            await goLiveAfterAuth(null)
           } catch (err) {
             showErr(form, err instanceof Error ? err.message : 'Sign up failed.')
           }
         },
       },
-      'Create my account',
+      'Create account — pay $15/month',
     ),
   )
   return shell(
-    'Get started free',
-    'One account, whole crew. No card needed to try it.',
+    'Start Ledgerline — $15/month',
+    'One account, whole crew. $15/month for life, paid monthly starting today. Next step is secure Stripe checkout.',
     form,
     h('div', null, linkBtn('Already have an account? Sign in', '#/login'), ' ', linkBtn('Back to the site', '#/')),
   )

@@ -177,12 +177,13 @@ async function tenantEntitlements(tenantId) {
   return ENTITLEMENTS(billing.plan);
 }
 
-/* ---------------- billing switch, trial and free limits ----------------
-   Billing stays off unless BILLING_ENABLED=true, so the app ships with every
-   feature on while pricing is being decided. Set BILLING_ENABLED, TRIAL_DAYS,
-   FREE_CUSTOMERS and FREE_DOCS_MONTH when plans go live. */
-const BILLING_ENABLED = /^(1|true|yes|on)$/i.test(String(process.env.BILLING_ENABLED || ""));
-const TRIAL_DAYS = Math.max(30, Number(process.env.TRIAL_DAYS || 30)); // founders offer: 30-day trial
+/* ---------------- billing: pay monthly, up front (Leon, 2026-12-12) ----------------
+   $15/month, paid immediately at signup, locked for life while active.
+   No free tier, no trial. A workspace is gated until its subscription is
+   active. Comped workspaces (billing status active, e.g. Chimney King) and
+   the demo tenant are unaffected. */
+const BILLING_ENABLED = true;
+const TRIAL_DAYS = 0;
 const FREE_LIMITS = {
   customers: Number(process.env.FREE_CUSTOMERS || 10),
   docsPerMonth: Number(process.env.FREE_DOCS_MONTH || 5),
@@ -201,30 +202,18 @@ const thisMonthStart = () => { const d = new Date(); return Date.UTC(d.getUTCFul
 
 /* Returns a message when the workspace has outgrown the free plan, else null. */
 async function freeLimitError(tenantId, kind, isNew) {
-  if (!BILLING_ENABLED || isDemoTenant(tenantId) || !isNew) return null;
+  if (isDemoTenant(tenantId)) return null;
   if (isPaidPlan(await tenantBilling(tenantId))) return null;
-  if (trialActive(await tenantTrial(tenantId))) return null;
-  if (kind === "customer") {
-    const rows = await listRecords("customer", tenantId);
-    if (rows.length >= FREE_LIMITS.customers) return `You have reached ${FREE_LIMITS.customers} customers on the free plan. Subscribe to add more.`;
-  }
-  if (kind === "estimate" || kind === "invoice") {
-    const rows = await listRecords(kind, tenantId);
-    const start = thisMonthStart();
-    const made = rows.filter(r => Number((r.data || {}).createdAt || 0) >= start).length;
-    if (made >= FREE_LIMITS.docsPerMonth) return `That is ${FREE_LIMITS.docsPerMonth} documents this month on the free plan. Subscribe to keep sending.`;
-  }
-  return null;
+  return "Payment required: Ledgerline is $15/month. Subscribe to open your workspace.";
 }
 
 /* Proofline/Reviewline are included with paid plans. Mirrors freeLimitError:
    billing off (or the demo tenant) means everything is on; paid/founders and
    an active trial pass; free-after-trial is locked. Returns a message or null. */
 async function paidFeatureError(tenantId, label) {
-  if (!BILLING_ENABLED || isDemoTenant(tenantId)) return null;
+  if (isDemoTenant(tenantId)) return null;
   if (isPaidPlan(await tenantBilling(tenantId))) return null;
-  if (trialActive(await tenantTrial(tenantId))) return null;
-  return `${label} is included with a paid plan. Founders pricing is $15/mo billed annually — subscribe in Settings to turn it on.`;
+  return `${label} needs an active subscription. Ledgerline is $15/month — subscribe to open your workspace.`;
 }
 
 /* Send one Reviewline request email and log it as a reviewRequest record.
@@ -279,7 +268,7 @@ async function sendReviewRequest(tenantId, cust, opts) {
 
 /* Daily job (Vercel cron): nudge before a trial ends, then once when it does. */
 async function sendTrialEmails() {
-  if (!BILLING_ENABLED) return 0;
+  return 0; // no trials — pay monthly up front
   let sent = 0;
   const now = Date.now();
   for (const tid of await tenants()) {
@@ -710,12 +699,11 @@ module.exports = async (req, res) => {
         await setSetting(`t:${tid}:secret`, crypto.randomBytes(24).toString("hex"));
         const signupSrc = clip(body.src || body.utm_source || "", 60).replace(/[^a-zA-Z0-9._-]/g, "");
         await setSetting(`t:${tid}:business`, JSON.stringify({ name: businessName, email, phone: "", address: "", signupSrc: signupSrc || "direct", signupAt: Date.now() }));
-        await setSetting(`t:${tid}:billing`, JSON.stringify({ status: "free", plan: "free" }));
+        await setSetting(`t:${tid}:billing`, JSON.stringify({ status: "unpaid", plan: "free" }));
         await setSetting(`t:${tid}:users`, "[]");
         await setSetting(`t:${tid}:docstyle`, JSON.stringify({ template: "classic", accent: "" }));
         await setSetting(`t:${tid}:reminders`, JSON.stringify({ email24h: true, email2h: false }));
         await setSetting(`t:${tid}:reviews`, JSON.stringify({ link: "" }));
-        if (BILLING_ENABLED) await setSetting(`t:${tid}:trial`, JSON.stringify({ startedAt: Date.now(), endsAt: Date.now() + TRIAL_DAYS * 86400000 }));
         await addTenant(tid);
         await setSetting(`email:${email}`, tid);
         const ts = String(Date.now());
@@ -819,6 +807,37 @@ module.exports = async (req, res) => {
             }
           } else if (event.type === "checkout.session.completed" && obj.payment_status === "paid" && obj.metadata && obj.metadata.invoiceId) {
             await recordInvoicePayment(String(obj.metadata.invoiceId), obj.amount_total, String(obj.payment_intent || obj.id || ""));
+          } else if (event.type === "checkout.session.completed" && obj.mode === "subscription" && obj.metadata && obj.metadata.tenantId) {
+            const tid = String(obj.metadata.tenantId);
+            const cur = await getSetting(`t:${tid}:billing`);
+            const prev = cur ? JSON.parse(cur) : {};
+            await setSetting(`t:${tid}:billing`, JSON.stringify({
+              ...prev, status: "active", plan: "best", period: "month",
+              stripeCustomerId: obj.customer || prev.stripeCustomerId || "",
+              subscriptionId: obj.subscription || prev.subscriptionId || "",
+              startedAt: prev.startedAt || Date.now(), founders: true, foundersRateCents: 1500,
+            }));
+          } else if (["customer.subscription.updated", "customer.subscription.deleted"].includes(event.type) && obj.id) {
+            for (const tid of await tenants()) {
+              const cur = await getSetting(`t:${tid}:billing`);
+              const prev = cur ? JSON.parse(cur) : {};
+              if (prev.subscriptionId !== obj.id && !(prev.stripeCustomerId && prev.stripeCustomerId === obj.customer && obj.metadata && obj.metadata.tenantId === tid)) continue;
+              const status = event.type === "customer.subscription.deleted" ? "canceled"
+                : obj.status === "active" ? "active"
+                : obj.status === "past_due" ? "past_due"
+                : obj.status === "unpaid" ? "unpaid"
+                : obj.status === "canceled" ? "canceled" : String(obj.status || prev.status || "unpaid");
+              await setSetting(`t:${tid}:billing`, JSON.stringify({ ...prev, status, subscriptionId: obj.id, stripeCustomerId: obj.customer || prev.stripeCustomerId || "" }));
+              break;
+            }
+          } else if (event.type === "invoice.payment_failed" && obj.subscription) {
+            for (const tid of await tenants()) {
+              const cur = await getSetting(`t:${tid}:billing`);
+              const prev = cur ? JSON.parse(cur) : {};
+              if (prev.subscriptionId !== obj.subscription) continue;
+              await setSetting(`t:${tid}:billing`, JSON.stringify({ ...prev, status: "past_due" }));
+              break;
+            }
           } else if (["charge.dispute.created", "payout.failed"].includes(event.type)) {
             const acctId = event.account || "";
             for (const tid of await tenants()) {
@@ -944,7 +963,7 @@ module.exports = async (req, res) => {
             subscriptionId: d.subscription || prev.subscriptionId || "",
             startedAt: prev.startedAt || Date.now(),
             founders: prev.founders || md.founders === "1",
-            foundersRateCents: prev.foundersRateCents || (md.founders === "1" ? Number(md.foundersRateCents || 18000) : undefined),
+            foundersRateCents: prev.foundersRateCents || (md.founders === "1" ? Number(md.foundersRateCents || 1500) : undefined),
           }));
         }
         return json(res, 200, { ok: true });
@@ -1043,6 +1062,15 @@ module.exports = async (req, res) => {
         const isAdmin = isOwner || role === "admin";
         const OWNER_ONLY = ["savesettings", "team-add", "team-remove", "subscribe", "billing-portal", "change-password", "export", "connect-start", "connect-refresh", "connect-dashboard", "connect-disconnect"];
         if (OWNER_ONLY.includes(a) && !isOwner) return err(res, 403, "Only the owner can do that.");
+        /* Paid-workspace gate: until the $15/month subscription is active,
+           only state (so the paywall can render), subscribe, billing portal,
+           password change and data export are allowed. Demo + comped
+           (status active) workspaces pass. */
+        if (!isDemoTenant(tenantId) && !["state", "subscribe", "billing-portal", "change-password", "export"].includes(a)) {
+          if (!isPaidPlan(await tenantBilling(tenantId))) {
+            return err(res, 402, "Payment required: Ledgerline is $15/month. Subscribe to open your workspace.");
+          }
+        }
         if (a === "del" && !isAdmin) return err(res, 403, "Your role can't delete records.");
         if (a === "save" && ["role", "form", "template"].includes(kind) && !isAdmin) return err(res, 403, "Your role can't edit forms or roles.");
 
@@ -1072,7 +1100,7 @@ module.exports = async (req, res) => {
               reminders: remindersV ? JSON.parse(remindersV) : {},
               reviews: reviewsV ? JSON.parse(reviewsV) : {},
               usage: { customers: customers.length, docsThisMonth: [...estimates, ...invoices].filter(r => Number((r.data || {}).createdAt || 0) >= thisMonthStart()).length },
-              limits: BILLING_ENABLED && !isPaidPlan(billing) ? FREE_LIMITS : null,
+              limits: null,
               customers: customers.map(withId).sort((a, b) => String(a.name || "").localeCompare(String(b.name || ""))),
               jobs: jobs.map(withId).sort((a, b) => String(a.date || "").localeCompare(String(b.date || ""))),
               estimates: estimates.map(withId),
@@ -1752,40 +1780,35 @@ module.exports = async (req, res) => {
             if (isDemoTenant(tenantId)) return err(res, 400, "Billing is disabled in the demo — every plan is already unlocked.");
             const sk = process.env.STRIPE_SECRET_KEY;
             if (!sk) return err(res, 500, "Billing is not connected yet.");
-            /* Founders pricing (Leon, 2026-12-05): $15/mo billed annually
-               ($180/yr), locked for life while the account stays active.
-               Standard price later steps to $28, then $35 — founders keep
-               $180 via the grandfather flag set in stripe-confirm. Priced
-               inline so the amount can't drift from what the app says.
-               NOTE: PLAN_PRICE_YEAR_CENTS env (39000) is intentionally not
-               read for the founders annual price. */
-            const period = "year";
-            const cents = Number(process.env.FOUNDERS_PRICE_YEAR_CENTS || 18000);
+            /* Leon, 2026-12-12: pay per month, right now. $15/month,
+               charged immediately, locked for life while active. Priced
+               inline so the amount can't drift from what the app says and
+               no stale annual Stripe price can be picked up. */
+            const period = "month";
+            const cents = 1500;
             const origin = baseUrl(req);
-            /* If a real Stripe price exists, use it. Otherwise build the price inline,
-               which works immediately but makes Stripe create a product per checkout. */
-            const priceId = String(process.env[period === "year" ? "STRIPE_PRICE_YEAR" : "STRIPE_PRICE_MONTH"] || "").trim();
-            const line = priceId
-              ? { "line_items[0][price]": priceId }
-              : {
-                "line_items[0][price_data][currency]": "usd",
-                "line_items[0][price_data][unit_amount]": String(cents),
-                "line_items[0][price_data][recurring][interval]": period,
-                "line_items[0][price_data][product_data][name]": "Ledgerline",
-                "line_items[0][price_data][product_data][description]": "Founders price: $15/month billed annually, locked for life while your account stays active. Whole crew, unlimited customers and documents.",
-              };
+            const biz = await tenantBusiness(tenantId);
+            const line = {
+              "line_items[0][price_data][currency]": "usd",
+              "line_items[0][price_data][unit_amount]": String(cents),
+              "line_items[0][price_data][recurring][interval]": period,
+              "line_items[0][price_data][product_data][name]": "Ledgerline by OneTruck",
+              "line_items[0][price_data][product_data][description]": "$15/month for life while your account stays active. Whole crew, unlimited customers and documents.",
+            };
             const form = new URLSearchParams({
               mode: "subscription",
               "line_items[0][quantity]": "1",
               ...line,
-              success_url: `${origin}/settings?session_id={CHECKOUT_SESSION_ID}&sub=ok`,
-              cancel_url: `${origin}/settings?canceled=1`,
+              success_url: `${origin}/?session_id={CHECKOUT_SESSION_ID}&sub=ok`,
+              cancel_url: `${origin}/#/app/dashboard`,
               "metadata[tenantId]": tenantId,
               "metadata[plan]": "best",
               "metadata[period]": period,
               "metadata[founders]": "1",
               "metadata[foundersRateCents]": String(cents),
               "subscription_data[metadata][tenantId]": tenantId,
+              ...(biz.email ? { customer_email: String(biz.email) } : {}),
+              client_reference_id: tenantId,
             });
             const r = await fetch("https://api.stripe.com/v1/checkout/sessions", { method: "POST", headers: { Authorization: "Bearer " + sk, "Content-Type": "application/x-www-form-urlencoded" }, body: form.toString() });
             const d = await r.json();

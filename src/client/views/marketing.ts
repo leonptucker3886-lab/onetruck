@@ -288,9 +288,9 @@ function compareSection(): HTMLElement {
       h(
         'div',
         { class: 'compare-card' },
-        h('span', { class: 'eyebrow' }, 'Founders price — every seat included'),
-        h('div', { class: 'price-line' }, h('b', null, '$15'), h('span', null, '/month, billed annually ($180/yr)')),
-        h('p', null, 'Founders lock $15 for life while the account stays active. Standard price rises to $28, then $35 — founders keep $15. Flat, whole crew: owner, office, crew, all in. Free to start: 10 customers, 5 documents a month.'),
+        h('span', { class: 'eyebrow' }, '$15/month for life — every seat included'),
+        h('div', { class: 'price-line' }, h('b', null, '$15'), h('span', null, '/month, paid monthly')),
+        h('p', null, '$15 a month for life while the account stays active, paid monthly starting today. Flat, whole crew: owner, office, crew, all in. Unlimited customers and documents.'),
         h(
           'ul',
           { class: 'price-list' },
@@ -375,7 +375,7 @@ export function marketingView(): HTMLElement {
         h('a', { href: '#get' }, 'Get the app'),
         h('a', { class: 'btn btn-ghost btn-sm', href: '#/login' }, 'Sign in'),
         h('a', { class: 'btn btn-ghost btn-sm', href: '#/demo' }, 'Open the demo'),
-        h('a', { class: 'btn btn-primary btn-sm', href: '#/signup' }, 'Get started free'),
+        h('a', { class: 'btn btn-primary btn-sm', href: '#/signup' }, 'Start — $15/month'),
       ),
     ),
     h(
@@ -388,7 +388,7 @@ export function marketingView(): HTMLElement {
         h(
           'div',
           { class: 'hero-copy' },
-          h('span', { class: 'eyebrow' }, h('span', { class: 'dot' }), 'Field management for one- and two-truck shops'),
+          h('span', { class: 'eyebrow' }, h('span', { class: 'dot' }), 'Field management for small crews'),
           h('h1', null, h('span', null, 'Run the truck.'), h('br'), h('em', null, 'Not the paperwork.')),
           h(
             'p',
@@ -398,7 +398,7 @@ export function marketingView(): HTMLElement {
           h(
             'div',
             { class: 'hero-actions' },
-            h('a', { class: 'btn btn-primary btn-lg', href: '#/signup' }, 'Get started free', icon('arrow', 18)),
+            h('a', { class: 'btn btn-primary btn-lg', href: '#/signup' }, 'Start — $15/month', icon('arrow', 18)),
             h('a', { class: 'btn btn-outline btn-lg', href: '#/demo' }, 'Open the live demo'),
             h('a', { class: 'btn btn-outline btn-lg', href: '#get' }, 'Install on your phone', icon('download', 18)),
           ),
