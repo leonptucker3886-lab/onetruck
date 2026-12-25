@@ -1,5 +1,9 @@
 import { fill, h, icon, money, toast } from '../ui.ts'
 
+// Free through January 31, 2027 (America/New_York), no card — Leon, 2026-12-25.
+// Copy flips back to $15/month by itself when the date passes.
+const FREE_PERIOD = Date.now() < Date.parse('2027-02-01T00:00:00-05:00')
+
 interface DemoLine {
   id: string
   name: string
@@ -288,9 +292,9 @@ function compareSection(): HTMLElement {
       h(
         'div',
         { class: 'compare-card' },
-        h('span', { class: 'eyebrow' }, '$15/month for life — every seat included'),
-        h('div', { class: 'price-line' }, h('b', null, '$15'), h('span', null, '/month, paid monthly')),
-        h('p', null, '$15 a month for life while the account stays active, paid monthly starting today. Flat, whole crew: owner, office, crew, all in. Unlimited customers and documents.'),
+        h('span', { class: 'eyebrow' }, FREE_PERIOD ? 'Free until January 31 — no card needed' : '$15/month for life — every seat included'),
+        h('div', { class: 'price-line' }, h('b', null, FREE_PERIOD ? 'Free' : '$15'), h('span', null, FREE_PERIOD ? 'until January 31, 2027' : '/month, paid monthly')),
+        h('p', null, FREE_PERIOD ? 'Everything open, whole crew included, unlimited customers and documents — free until January 31, 2027, no card needed. After that it is $15/month for life while the account stays active.' : '$15 a month for life while the account stays active, paid monthly starting today. Flat, whole crew: owner, office, crew, all in. Unlimited customers and documents.'),
         h(
           'ul',
           { class: 'price-list' },
@@ -375,7 +379,7 @@ export function marketingView(): HTMLElement {
         h('a', { href: '#get' }, 'Get the app'),
         h('a', { class: 'btn btn-ghost btn-sm', href: '#/login' }, 'Sign in'),
         h('a', { class: 'btn btn-ghost btn-sm', href: '#/demo' }, 'Open the demo'),
-        h('a', { class: 'btn btn-primary btn-sm', href: '#/signup' }, 'Start — $15/month'),
+        h('a', { class: 'btn btn-primary btn-sm', href: '#/signup' }, FREE_PERIOD ? 'Start free — no card' : 'Start — $15/month'),
       ),
     ),
     h(
@@ -398,7 +402,7 @@ export function marketingView(): HTMLElement {
           h(
             'div',
             { class: 'hero-actions' },
-            h('a', { class: 'btn btn-primary btn-lg', href: '#/signup' }, 'Start — $15/month', icon('arrow', 18)),
+            h('a', { class: 'btn btn-primary btn-lg', href: '#/signup' }, FREE_PERIOD ? 'Start free — no card' : 'Start — $15/month', icon('arrow', 18)),
             h('a', { class: 'btn btn-outline btn-lg', href: '#/demo' }, 'Open the live demo'),
             h('a', { class: 'btn btn-outline btn-lg', href: '#get' }, 'Install on your phone', icon('download', 18)),
           ),

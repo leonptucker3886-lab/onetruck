@@ -97,6 +97,11 @@ function loginView(): HTMLElement {
   )
 }
 
+// Free through January 31, 2027 (America/New_York), no card — Leon, 2026-12-25.
+// The server decides for real (signup response freePeriod); this only picks copy.
+const FREE_UNTIL_MS = Date.parse('2027-02-01T00:00:00-05:00')
+const freePeriodCopy = (): boolean => Date.now() < FREE_UNTIL_MS
+
 function signupView(): HTMLElement {
   const biz = textInput('', 'Your shop name')
   const email = textInput('', 'you@yourshop.com', 'email')
@@ -128,7 +133,12 @@ function signupView(): HTMLElement {
             return
           }
           try {
-            await apiSignup(b, e, p)
+            const signed = await apiSignup(b, e, p)
+            if (signed.freePeriod) {
+              // Free until January 31 — no card, workspace opens now.
+              await goLiveAfterAuth(null)
+              return
+            }
             // Pay per month, right now: straight to Stripe Checkout ($15/mo).
             const sub = await apiSubscribe()
             if (sub.url) {
@@ -141,12 +151,14 @@ function signupView(): HTMLElement {
           }
         },
       },
-      'Create account — pay $15/month',
+      freePeriodCopy() ? 'Create account — free until January 31' : 'Create account — pay $15/month',
     ),
   )
   return shell(
-    'Start Ledgerline — $15/month',
-    'One account, whole crew. $15/month for life, paid monthly starting today. Next step is secure Stripe checkout.',
+    freePeriodCopy() ? 'Start Ledgerline — free until January 31' : 'Start Ledgerline — $15/month',
+    freePeriodCopy()
+      ? 'Free until January 31 — no card needed. Whole crew, unlimited customers and documents, built for small crews. After January 31 it is $15/month to keep going.'
+      : 'One account, whole crew. $15/month for life, paid monthly starting today. Next step is secure Stripe checkout.',
     form,
     h('div', null, linkBtn('Already have an account? Sign in', '#/login'), ' ', linkBtn('Back to the site', '#/')),
   )

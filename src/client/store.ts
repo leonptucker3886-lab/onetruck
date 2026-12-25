@@ -136,6 +136,11 @@ class Store {
     if (['good', 'better', 'best'].includes(plan) && status === 'active') {
       return { allowed: true, demo: false, trial: false }
     }
+    // Free period (Leon, 2026-12-25): free through Jan 31, 2027, no card.
+    // Server state carries the end instant; after it, the paywall returns.
+    if (status === 'free_until_2027-01-31' && Date.now() < Number(billing.freeUntil || Date.parse('2027-02-01T00:00:00-05:00'))) {
+      return { allowed: true, demo: false, trial: false }
+    }
     return { allowed: false, demo: false, trial: false }
   }
 

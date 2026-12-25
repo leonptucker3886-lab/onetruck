@@ -174,15 +174,28 @@ const ENTITLEMENTS = plan => ({
 async function tenantEntitlements(tenantId) {
   const v = await getSetting(`t:${tenantId}:billing`);
   const billing = v ? JSON.parse(v) : (isDemoTenant(tenantId) ? { plan: "best" } : { plan: "free" });
-  return ENTITLEMENTS(billing.plan);
+  return ENTITLEMENTS(isDemoTenant(tenantId) || hasWorkspaceAccess(billing) ? billing.plan : "free");
 }
 
 /* ---------------- billing: pay monthly, up front (Leon, 2026-12-12) ----------------
    $15/month, paid immediately at signup, locked for life while active.
    No free tier, no trial. A workspace is gated until its subscription is
    active. Comped workspaces (billing status active, e.g. Chimney King) and
-   the demo tenant are unaffected. */
+   the demo tenant are unaffected.
+
+   FREE PERIOD (Leon, 2026-12-25): everything free, no card, through
+   January 31, 2027 inclusive (America/New_York). New signups before the
+   end instant below get billing status "free_until_2027-01-31" with plan
+   "best" and open immediately — no Stripe Checkout. When the instant
+   passes, the date check flips by itself: new signups return to $15
+   card-at-signup, and free-period workspaces hit the same paywall as any
+   unpaid workspace (data intact, subscribe/export still allowed) until
+   they subscribe. Paid/comped workspaces are never touched. Stripe
+   Connect onboarding (crews getting paid by their customers) is separate
+   and unaffected. */
 const BILLING_ENABLED = true;
+const FREE_UNTIL_MS = Date.parse("2027-02-01T00:00:00-05:00"); // Feb 1, 2027 00:00 America/New_York
+const freePeriodActive = () => Date.now() < FREE_UNTIL_MS;
 const TRIAL_DAYS = 0;
 const FREE_LIMITS = {
   customers: Number(process.env.FREE_CUSTOMERS || 10),
@@ -198,12 +211,14 @@ async function tenantTrial(tenantId) {
 }
 const trialActive = tr => !!(tr && tr.endsAt && Date.now() < Number(tr.endsAt));
 const isPaidPlan = b => !!(b && ["good", "better", "best"].includes(b.plan) && b.status === "active");
+const isFreePeriodPlan = b => !!(b && b.status === "free_until_2027-01-31" && Date.now() < Number(b.freeUntil || FREE_UNTIL_MS));
+const hasWorkspaceAccess = b => isPaidPlan(b) || isFreePeriodPlan(b);
 const thisMonthStart = () => { const d = new Date(); return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1); };
 
 /* Returns a message when the workspace has outgrown the free plan, else null. */
 async function freeLimitError(tenantId, kind, isNew) {
   if (isDemoTenant(tenantId)) return null;
-  if (isPaidPlan(await tenantBilling(tenantId))) return null;
+  if (hasWorkspaceAccess(await tenantBilling(tenantId))) return null;
   return "Payment required: Ledgerline is $15/month. Subscribe to open your workspace.";
 }
 
@@ -212,7 +227,7 @@ async function freeLimitError(tenantId, kind, isNew) {
    an active trial pass; free-after-trial is locked. Returns a message or null. */
 async function paidFeatureError(tenantId, label) {
   if (isDemoTenant(tenantId)) return null;
-  if (isPaidPlan(await tenantBilling(tenantId))) return null;
+  if (hasWorkspaceAccess(await tenantBilling(tenantId))) return null;
   return `${label} needs an active subscription. Ledgerline is $15/month — subscribe to open your workspace.`;
 }
 
@@ -699,7 +714,10 @@ module.exports = async (req, res) => {
         await setSetting(`t:${tid}:secret`, crypto.randomBytes(24).toString("hex"));
         const signupSrc = clip(body.src || body.utm_source || "", 60).replace(/[^a-zA-Z0-9._-]/g, "");
         await setSetting(`t:${tid}:business`, JSON.stringify({ name: businessName, email, phone: "", address: "", signupSrc: signupSrc || "direct", signupAt: Date.now() }));
-        await setSetting(`t:${tid}:billing`, JSON.stringify({ status: "unpaid", plan: "free" }));
+        const freeSignup = freePeriodActive();
+        await setSetting(`t:${tid}:billing`, JSON.stringify(freeSignup
+          ? { status: "free_until_2027-01-31", plan: "best", freeUntil: FREE_UNTIL_MS, freePeriod: true }
+          : { status: "unpaid", plan: "free" }));
         await setSetting(`t:${tid}:users`, "[]");
         await setSetting(`t:${tid}:docstyle`, JSON.stringify({ template: "classic", accent: "" }));
         await setSetting(`t:${tid}:reminders`, JSON.stringify({ email24h: true, email2h: false }));
@@ -710,7 +728,7 @@ module.exports = async (req, res) => {
         const secret = await tenantSecret(tid);
         const sig = sign(tid, ts, "owner", secret);
         const cookie = `ll=${encodeURIComponent(`${ts}.${tid}.o.owner.${sig}`)}; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=2592000`;
-        return json(res, 200, { ok: true, tenantId: tid }, { "Set-Cookie": cookie });
+        return json(res, 200, { ok: true, tenantId: tid, freePeriod: freeSignup, freeUntil: freeSignup ? FREE_UNTIL_MS : null }, { "Set-Cookie": cookie });
       }
 
       case "request-reset": {
@@ -1067,7 +1085,7 @@ module.exports = async (req, res) => {
            password change and data export are allowed. Demo + comped
            (status active) workspaces pass. */
         if (!isDemoTenant(tenantId) && !["state", "subscribe", "billing-portal", "change-password", "export"].includes(a)) {
-          if (!isPaidPlan(await tenantBilling(tenantId))) {
+          if (!hasWorkspaceAccess(await tenantBilling(tenantId))) {
             return err(res, 402, "Payment required: Ledgerline is $15/month. Subscribe to open your workspace.");
           }
         }
@@ -1082,8 +1100,10 @@ module.exports = async (req, res) => {
             ]);
             const business = businessV ? JSON.parse(businessV) : {};
             const billing = billingV ? JSON.parse(billingV) : (isDemoTenant(tenantId) ? { status: "active", plan: "best" } : { status: "free", plan: "free" });
-            billing.entitlements = ENTITLEMENTS(billing.plan);
+            billing.entitlements = ENTITLEMENTS(isDemoTenant(tenantId) || hasWorkspaceAccess(billing) ? billing.plan : "free");
             billing.billingEnabled = BILLING_ENABLED;
+            billing.freePeriodActive = freePeriodActive();
+            billing.freeUntil = billing.freeUntil || (billing.status === "free_until_2027-01-31" ? FREE_UNTIL_MS : null);
             const trial = await tenantTrial(tenantId);
             if (trial) billing.trial = { endsAt: trial.endsAt, active: trialActive(trial) };
             const [customers, jobs, estimates, invoices, requests, reports, templates, catalog, forms, submissions, roles, proofReports, reviewRequests] = await Promise.all([

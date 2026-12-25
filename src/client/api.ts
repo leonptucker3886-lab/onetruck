@@ -220,6 +220,8 @@ export function llInit(): void {
 export interface LoginResponse {
   ok: boolean
   tenantId: string
+  freePeriod?: boolean
+  freeUntil?: number | null
   role?: string
   demo?: boolean
   user?: { id: string; name: string; email: string; role: string }

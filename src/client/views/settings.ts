@@ -87,6 +87,7 @@ export function settingsView(): HTMLElement {
   const billingPlan = String(billing.plan ?? 'free')
   const billingStatus = String(billing.status ?? 'free')
   const billingTrial = (billing.trial ?? null) as { endsAt?: number; active?: boolean } | null
+  const freePeriod = billingStatus === 'free_until_2027-01-31' && Date.now() < Number(billing.freeUntil || Date.parse('2027-02-01T00:00:00-05:00'))
   const billingUsage = (store.meta?.usage ?? null) as { customers?: number; docsThisMonth?: number } | null
 
   const openBillingUrl = async (action: string, body?: Record<string, unknown>): Promise<void> => {
@@ -131,9 +132,13 @@ export function settingsView(): HTMLElement {
               'div',
               { class: 'panel-head' },
               h('h2', null, 'Billing'),
-              badge(billingStatus === 'active' ? '$15/month for life' : 'Payment required', 'neutral'),
+              badge(billingStatus === 'active' ? '$15/month for life' : freePeriod ? 'Free until January 31' : 'Payment required', 'neutral'),
             ),
-            h('p', { class: 'muted small' }, billingStatus === 'active' ? 'Your subscription is active — $15/month for life.' : 'No active subscription yet. Ledgerline is $15/month, paid monthly.'),
+            h('p', { class: 'muted small' }, billingStatus === 'active'
+              ? 'Your subscription is active — $15/month for life.'
+              : freePeriod
+                ? 'You are in the free period — no card on file, everything open until January 31, 2027. After that, subscribe for $15/month to keep your workspace open. Your data stays either way.'
+                : 'No active subscription yet. Ledgerline is $15/month, paid monthly.'),
             billingTrial?.active && billingTrial.endsAt
               ? h('p', { class: 'muted small' }, `Trial ends ${new Date(billingTrial.endsAt).toLocaleDateString()}.`)
               : null,
@@ -152,10 +157,12 @@ export function settingsView(): HTMLElement {
                 : h(
                     'button',
                     { class: 'btn btn-primary', type: 'button', onclick: () => void openBillingUrl('subscribe', {}) },
-                    'Subscribe — $15/month',
+                    freePeriod ? 'Subscribe early — $15/month' : 'Subscribe — $15/month',
                   ),
             ),
-            h('p', { class: 'fine' }, '$15/month for life while your account stays active, paid monthly. Billing runs through Stripe; renewal dates and invoices live in the Stripe billing portal.'),
+            h('p', { class: 'fine' }, freePeriod
+              ? 'No card needed until January 31, 2027. Subscribing early starts $15/month right away. Billing runs through Stripe.'
+              : '$15/month for life while your account stays active, paid monthly. Billing runs through Stripe; renewal dates and invoices live in the Stripe billing portal.'),
           )
         : null,
 
