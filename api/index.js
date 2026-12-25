@@ -352,7 +352,7 @@ function reportSummary(answers) {
   return s;
 }
 /* ---------------- email (Resend) ----------------
-   From-name is always "Ledgerline by OneTruck". The address comes from
+   From-name is always "Ledgerline". The address comes from
    RESEND_FROM; a missing address or Resend's onboarding@resend.dev sandbox
    sender (which can only mail the Resend account owner, never customers)
    falls back to info@leonlink.net, the DKIM/SPF-verified domain. Customer
@@ -365,7 +365,7 @@ function mailFrom() {
   const m = raw.match(/<([^<>\s]+@[^<>\s]+)>/);
   let addr = m ? m[1] : (/^[^\s@]+@[^\s@]+$/.test(raw) ? raw : "");
   if (!addr || /@resend\.dev$/i.test(addr)) addr = "info@leonlink.net";
-  return `Ledgerline by OneTruck <${addr}>`;
+  return `Ledgerline <${addr}>`;
 }
 /* One branded template for every email: business name up top, plain
    paragraphs, one button, LEONLINK presents footer. Returns the HTML and a
@@ -376,16 +376,16 @@ function brandedEmail({ businessName, heading, paragraphs, ctaLabel, ctaUrl }) {
   const html = `<!doctype html><html><body style="margin:0;padding:24px 12px;background:#f4f1ea;font-family:Arial,Helvetica,sans-serif;color:#1c1a17">` +
     `<div style="max-width:560px;margin:0 auto;background:#ffffff;border:1px solid #e3ddd0;border-radius:12px;padding:28px 28px 20px">` +
     (biz ? `<div style="font-size:20px;font-weight:bold;margin:0 0 4px">${escHtml(biz)}</div>` : "") +
-    `<div style="font-size:12px;letter-spacing:2px;text-transform:uppercase;color:#8a7f6a;margin:0 0 18px">Ledgerline by OneTruck</div>` +
+    `<div style="font-size:12px;letter-spacing:2px;text-transform:uppercase;color:#8a7f6a;margin:0 0 18px">Ledgerline</div>` +
     `<h1 style="font-size:18px;margin:0 0 12px">${escHtml(heading)}</h1>` +
     paras.map(t => `<p style="font-size:15px;line-height:1.55;margin:0 0 12px">${escHtml(t)}</p>`).join("") +
     (ctaUrl ? `<p style="margin:20px 0 8px"><a href="${escHtml(ctaUrl)}" style="display:inline-block;background:#1c1a17;color:#ffffff;text-decoration:none;font-size:15px;font-weight:bold;padding:12px 22px;border-radius:8px">${escHtml(ctaLabel || "Open")}</a></p>` +
       `<p style="font-size:13px;line-height:1.5;color:#6b6455;margin:0 0 12px">Or paste this link into your browser:<br><a href="${escHtml(ctaUrl)}" style="color:#6b6455">${escHtml(ctaUrl)}</a></p>` : "") +
-    `<div style="border-top:1px solid #e3ddd0;margin-top:20px;padding-top:14px;font-size:12px;color:#8a7f6a">LEONLINK presents Ledgerline by OneTruck &middot; <a href="https://onetruck.leonlink.net" style="color:#8a7f6a">onetruck.leonlink.net</a></div>` +
+    `<div style="border-top:1px solid #e3ddd0;margin-top:20px;padding-top:14px;font-size:12px;color:#8a7f6a">LEONLINK presents Ledgerline &middot; <a href="https://ledgerline.leonlink.net" style="color:#8a7f6a">ledgerline.leonlink.net</a> &middot; <a href="https://workfolk.leonlink.net" style="color:#8a7f6a">workfolk.leonlink.net</a></div>` +
     `</div></body></html>`;
-  const text = [biz, "Ledgerline by OneTruck", "", heading, "", ...paras,
+  const text = [biz, "Ledgerline", "", heading, "", ...paras,
     ...(ctaUrl ? ["", `${ctaLabel || "Open"}: ${ctaUrl}`] : []),
-    "", "—", "LEONLINK presents Ledgerline by OneTruck · https://onetruck.leonlink.net"].filter((l, i, a) => l !== "" || a[i - 1] !== "").join("\n");
+    "", "—", "LEONLINK presents Ledgerline · https://ledgerline.leonlink.net · https://workfolk.leonlink.net"].filter((l, i, a) => l !== "" || a[i - 1] !== "").join("\n");
   return { html, text };
 }
 async function sendEmail(to, subject, html, opts) {
@@ -545,8 +545,11 @@ module.exports = async (req, res) => {
         // is created and no code is validated here — Leon approves and sets up
         // details personally. This program is helped by AI (Field Marshall),
         // which is disclosed on the page; approval is Leon's alone.
+        const corsOrigin = ["https://workfolk.leonlink.net", "https://onetruck.leonlink.net"].includes(req.headers.origin)
+          ? req.headers.origin
+          : "https://workfolk.leonlink.net";
         const cors = {
-          "Access-Control-Allow-Origin": "https://onetruck.leonlink.net",
+          "Access-Control-Allow-Origin": corsOrigin,
           "Access-Control-Allow-Methods": "POST, OPTIONS",
           "Access-Control-Allow-Headers": "Content-Type",
           "Vary": "Origin",
@@ -612,7 +615,7 @@ module.exports = async (req, res) => {
           heading: "Start my 90 application",
           paragraphs: lines,
           ctaLabel: "Open the roadmap",
-          ctaUrl: "https://onetruck.leonlink.net/roadmap/",
+          ctaUrl: "https://workfolk.leonlink.net/roadmap/",
         });
         const emailedLeon = await sendEmail("leonptucker3886@gmail.com", `Start my 90 application — ${app.businessName}`, mail.html, { text: mail.text, replyTo: app.email });
         const emailedAi = await sendEmail("fmarsh@muse.ai", `Start my 90 application — ${app.businessName}`, mail.html, { text: mail.text, replyTo: app.email });
@@ -1812,7 +1815,7 @@ module.exports = async (req, res) => {
               "line_items[0][price_data][currency]": "usd",
               "line_items[0][price_data][unit_amount]": String(cents),
               "line_items[0][price_data][recurring][interval]": period,
-              "line_items[0][price_data][product_data][name]": "Ledgerline by OneTruck",
+              "line_items[0][price_data][product_data][name]": "Ledgerline",
               "line_items[0][price_data][product_data][description]": "$15/month for life while your account stays active. Whole crew, unlimited customers and documents.",
             };
             const form = new URLSearchParams({

@@ -140,7 +140,7 @@ export function portalView(): HTMLElement {
       h(
         'div',
         { class: 'brand' },
-        h('span', { class: 'brand-tile' }, '1T'),
+        h('span', { class: 'brand-tile' }, 'L'),
         h('span', { class: 'brand-text' }, h('b', null, s.settings.companyName), h('small', null, 'Customer portal')),
       ),
       h(
@@ -375,7 +375,7 @@ export function portalView(): HTMLElement {
         'footer',
         { class: 'portal-foot' },
         h('span', null, `${s.settings.companyName} · ${s.settings.phone} · ${s.settings.email}`),
-        h('span', { class: 'muted small' }, 'Powered by OneTruck · Leonlink presents'),
+        h('span', { class: 'muted small' }, 'Powered by Ledgerline · Leonlink presents'),
       ),
     ),
   )

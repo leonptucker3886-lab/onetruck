@@ -1,5 +1,5 @@
-/* OneTruck offline shell. Cache the build, serve it when the signal drops. */
-const CACHE = 'onetruck-v2'
+/* Ledgerline offline shell. Cache the build, serve it when the signal drops. */
+const CACHE = 'ledgerline-v3'
 
 self.addEventListener('install', (event) => {
   event.waitUntil(

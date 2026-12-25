@@ -106,8 +106,8 @@ export function appView(): HTMLElement {
     h(
       'a',
       { class: 'brand rail-brand', href: '#/' },
-      h('span', { class: 'brand-tile' }, '1T'),
-      h('span', { class: 'brand-text' }, h('b', null, 'LEDGERLINE'), h('small', null, 'LEONLINK presents · by OneTruck')),
+      h('span', { class: 'brand-tile' }, 'L'),
+      h('span', { class: 'brand-text' }, h('b', null, 'LEDGERLINE'), h('small', null, 'LEONLINK presents')),
     ),
     h(
       'nav',
@@ -150,7 +150,7 @@ export function appView(): HTMLElement {
             'div',
             { class: 'rail-demo' },
             h('span', { class: 'dot' }),
-            h('span', null, `Live · ${String(store.meta?.business?.name ?? 'OneTruck')}`),
+            h('span', null, `Live · ${String(store.meta?.business?.name ?? 'Ledgerline')}`),
           )
         : h(
             'div',

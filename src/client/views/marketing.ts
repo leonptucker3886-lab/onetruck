@@ -278,7 +278,7 @@ function compareSection(): HTMLElement {
         h(
           'p',
           { class: 'lede' },
-          'Jobber and Housecall Pro built for shops with a front desk. Ledgerline by OneTruck is built for the guy who is also the front desk. We keep the parts you actually open every day and cut the rest.',
+          'Jobber and Housecall Pro built for shops with a front desk. Ledgerline is built for the guy who is also the front desk. We keep the parts you actually open every day and cut the rest.',
         ),
         h(
           'ul',
@@ -367,8 +367,8 @@ export function marketingView(): HTMLElement {
       h(
         'a',
         { class: 'brand', href: '#/' },
-        h('span', { class: 'brand-tile' }, '1T'),
-        h('span', { class: 'brand-text' }, h('b', null, 'LEDGERLINE'), h('small', null, 'LEONLINK presents · by OneTruck')),
+        h('span', { class: 'brand-tile' }, 'L'),
+        h('span', { class: 'brand-text' }, h('b', null, 'LEDGERLINE'), h('small', null, 'LEONLINK presents')),
       ),
       h(
         'nav',
@@ -484,7 +484,7 @@ export function marketingView(): HTMLElement {
       h(
         'div',
         { class: 'wrap proof-grid' },
-        h('blockquote', null, '“I do not want to learn software. I want to know what I sold this week and who owes me.”', h('cite', null, '— every one-truck owner, ever')),
+        h('blockquote', null, '“I do not want to learn software. I want to know what I sold this week and who owes me.”', h('cite', null, '— every small-crew owner, ever')),
         h(
           'div',
           { class: 'proof-stats' },
@@ -521,8 +521,8 @@ export function marketingView(): HTMLElement {
         h(
           'div',
           null,
-          h('div', { class: 'brand' }, h('span', { class: 'brand-tile' }, '1T'), h('span', { class: 'brand-text' }, h('b', null, 'LEDGERLINE'), h('small', null, 'LEONLINK presents · by OneTruck'))),
-          h('p', { class: 'fine' }, 'LEONLINK presents Ledgerline by OneTruck. Demo build — data stays in this browser.'),
+          h('div', { class: 'brand' }, h('span', { class: 'brand-tile' }, 'L'), h('span', { class: 'brand-text' }, h('b', null, 'LEDGERLINE'), h('small', null, 'LEONLINK presents'))),
+          h('p', { class: 'fine' }, 'LEONLINK presents Ledgerline. Demo build — data stays in this browser.'),
         ),
         h(
           'div',

@@ -442,10 +442,10 @@ export function createInitialState(): State {
     users: seedUsers(),
     roles: seedRoles(),
     settings: {
-      companyName: 'OneTruck',
-      tagline: 'Field management for one- and two-truck shops',
+      companyName: 'Ledgerline',
+      tagline: 'Field management for small crews',
       phone: '(518) 555-0110',
-      email: 'office@onetruck.example',
+      email: 'office@ledgerline.example',
       taxPct: 8,
       invoiceTerms: 'Net 14 · 2% monthly after due',
       netDays: 14,
@@ -459,7 +459,7 @@ export function createInitialState(): State {
     proofReports: seedProofReports(),
     reviewRequests: seedReviewRequests(),
     reviewSettings: {
-      link: 'https://g.page/r/onetruck-demo/review',
+      link: 'https://g.page/r/ledgerline-demo/review',
       auto: true,
       template: DEFAULT_REVIEW_TEMPLATE,
     },

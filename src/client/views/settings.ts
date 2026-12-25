@@ -48,7 +48,7 @@ export function settingsView(): HTMLElement {
 
   const saveProfile = (): void => {
     store.update((st) => {
-      st.settings.companyName = company.value.trim() || 'OneTruck'
+      st.settings.companyName = company.value.trim() || 'Ledgerline'
       st.settings.tagline = tagline.value
       st.settings.phone = phone.value
       st.settings.email = email.value
@@ -71,13 +71,13 @@ export function settingsView(): HTMLElement {
     reader.onload = () => {
       try {
         const parsed = JSON.parse(String(reader.result))
-        if (!parsed || !Array.isArray(parsed.customers)) throw new Error('Not a OneTruck file')
+        if (!parsed || !Array.isArray(parsed.customers)) throw new Error('Not a Ledgerline file')
         store.update((st) => {
           Object.assign(st, parsed)
         })
         toast('Backup restored')
       } catch {
-        toast('That file did not read as a OneTruck backup', 'warn')
+        toast('That file did not read as a Ledgerline backup', 'warn')
       }
     }
     reader.readAsText(file)
@@ -249,7 +249,7 @@ export function settingsView(): HTMLElement {
             {
               class: 'btn btn-ghost',
               type: 'button',
-              onclick: () => download('onetruck-backup.json', JSON.stringify(store.state, null, 2), 'application/json'),
+              onclick: () => download('ledgerline-backup.json', JSON.stringify(store.state, null, 2), 'application/json'),
             },
             icon('download', 16),
             'Export everything (JSON)',
@@ -262,7 +262,7 @@ export function settingsView(): HTMLElement {
               onclick: () => {
                 const rows: unknown[][] = [['name', 'contact', 'phone', 'email', 'address', 'tags', 'notes']]
                 for (const c of s.customers) rows.push([c.name, c.contact, c.phone, c.email, c.address, c.tags.join('|'), c.notes])
-                download('onetruck-customers.csv', toCSV(rows), 'text/csv')
+                download('ledgerline-customers.csv', toCSV(rows), 'text/csv')
               },
             },
             icon('download', 16),
@@ -276,7 +276,7 @@ export function settingsView(): HTMLElement {
               onclick: () => {
                 const rows: unknown[][] = [['invoice', 'customer', 'date', 'due', 'status', 'total', 'balance', 'payments']]
                 for (const i of s.invoices) rows.push([i.number, s.customers.find((c) => c.id === i.customerId)?.name ?? '', i.date, i.due, i.status, total(i).toFixed(2), invoiceBalance(i).toFixed(2), i.payments.map((p) => `${p.method}:${p.amount}`).join('|')])
-                download('onetruck-invoices.csv', toCSV(rows), 'text/csv')
+                download('ledgerline-invoices.csv', toCSV(rows), 'text/csv')
               },
             },
             icon('download', 16),
@@ -290,7 +290,7 @@ export function settingsView(): HTMLElement {
               onclick: () => {
                 const rows: unknown[][] = [['date', 'customer', 'job', 'tech', 'status', 'hours']]
                 for (const j of s.jobs) rows.push([j.date, s.customers.find((c) => c.id === j.customerId)?.name ?? '', j.title, s.users.find((u) => u.id === j.techId)?.name ?? 'Unassigned', j.status, j.hours])
-                download('onetruck-jobs.csv', toCSV(rows), 'text/csv')
+                download('ledgerline-jobs.csv', toCSV(rows), 'text/csv')
               },
             },
             icon('download', 16),
@@ -307,7 +307,7 @@ export function settingsView(): HTMLElement {
         h(
           'div',
           { class: 'app-block' },
-          h('p', null, 'OneTruck installs to a phone home screen and caches the day’s board, customer files and forms. Writes queue on the device and sync when there is signal.'),
+          h('p', null, 'Ledgerline installs to a phone home screen and caches the day’s board, customer files and forms. Writes queue on the device and sync when there is signal.'),
           h(
             'button',
             {

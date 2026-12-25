@@ -373,7 +373,7 @@ export function fromApiState(api: ApiState, teamUsers: TeamUser[], apiRoles: Rec
     users: [owner, ...team],
     roles,
     settings: {
-      companyName: str(business.name, 'OneTruck'),
+      companyName: str(business.name, 'Ledgerline'),
       tagline: '',
       phone: str(business.phone),
       email: str(business.email),

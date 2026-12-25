@@ -220,7 +220,7 @@ function printSheet(report: ProofReport): HTMLElement {
         pair.note ? h('p', null, pair.note) : null,
       ),
     ),
-    h('p', { class: 'fine' }, 'LEONLINK presents Ledgerline by OneTruck · Proofline'),
+    h('p', { class: 'fine' }, 'LEONLINK presents Ledgerline · Proofline'),
   )
 }
 

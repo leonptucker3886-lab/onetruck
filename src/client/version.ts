@@ -14,7 +14,7 @@ function showUpdateBanner(latest: string): void {
   const banner = h(
     'div',
     { class: 'update-banner', role: 'status' },
-    h('span', null, `A newer version of OneTruck is available (${latest}). You are on ${APP_VERSION}.`),
+    h('span', null, `A newer version of Ledgerline is available (${latest}). You are on ${APP_VERSION}.`),
     h(
       'button',
       {

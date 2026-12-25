@@ -174,7 +174,7 @@ export async function renderCustomerPortal(root: HTMLElement, token: string): Pr
         h(
           'div',
           { class: 'brand' },
-          h('span', { class: 'brand-tile' }, '1T'),
+          h('span', { class: 'brand-tile' }, 'L'),
           h('span', { class: 'brand-text' }, h('b', null, businessName), h('small', null, 'Customer portal')),
         ),
         business.phone ? h('a', { class: 'btn btn-ghost btn-sm', href: `tel:${business.phone}` }, business.phone) : null,
@@ -269,7 +269,7 @@ export async function renderCustomerPortal(root: HTMLElement, token: string): Pr
           'footer',
           { class: 'portal-foot' },
           h('span', null, [businessName, business.phone, business.email].filter(Boolean).join(' · ')),
-          h('span', { class: 'muted small' }, 'Card payments run through Stripe’s secure checkout. Powered by OneTruck.'),
+          h('span', { class: 'muted small' }, 'Card payments run through Stripe’s secure checkout. Powered by Ledgerline.'),
         ),
       ),
     ),

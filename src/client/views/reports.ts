@@ -110,7 +110,7 @@ export function reportsView(): HTMLElement {
           const csv = rows.map((r) => r.join(',')).join('\n')
           const blob = new Blob([csv], { type: 'text/csv' })
           const url = URL.createObjectURL(blob)
-          const a = h('a', { href: url, download: 'onetruck-report.csv' })
+          const a = h('a', { href: url, download: 'ledgerline-report.csv' })
           a.click()
           URL.revokeObjectURL(url)
         },
