@@ -87,8 +87,9 @@ export function settingsView(): HTMLElement {
   const billingPlan = String(billing.plan ?? 'free')
   const billingStatus = String(billing.status ?? 'free')
   const billingTrial = (billing.trial ?? null) as { endsAt?: number; active?: boolean } | null
-  const freePeriod = billingStatus === 'free_until_2027-01-31' && Date.now() < Number(billing.freeUntil || Date.parse('2027-02-01T00:00:00-05:00'))
+  const freePeriod = billingStatus.startsWith('free_until_') && Date.now() < Math.max(Number(billing.freeUntil || 0), Date.parse('2027-03-01T00:00:00-05:00'))
   const billingUsage = (store.meta?.usage ?? null) as { customers?: number; docsThisMonth?: number } | null
+  const freeFive = !freePeriod && billingStatus !== 'active' && (billingUsage?.customers ?? 0) <= 5
 
   const openBillingUrl = async (action: string, body?: Record<string, unknown>): Promise<void> => {
     try {
@@ -132,13 +133,15 @@ export function settingsView(): HTMLElement {
               'div',
               { class: 'panel-head' },
               h('h2', null, 'Billing'),
-              badge(billingStatus === 'active' ? '$15/month for life' : freePeriod ? 'Free until January 31' : 'Payment required', 'neutral'),
+              badge(billingStatus === 'active' ? '$15/month for life' : freePeriod ? 'Free until February 28' : freeFive ? 'Free — up to 5 customers' : 'Payment required', 'neutral'),
             ),
             h('p', { class: 'muted small' }, billingStatus === 'active'
               ? 'Your subscription is active — $15/month for life.'
               : freePeriod
-                ? 'You are in the free period — no card on file, everything open until January 31, 2027. After that, subscribe for $15/month to keep your workspace open. Your data stays either way.'
-                : 'No active subscription yet. Ledgerline is $15/month, paid monthly.'),
+                ? 'You are in the free period — no card on file, everything open until February 28, 2027. After that, Ledgerline stays free for up to 5 customers, for life. Past five customers it is $15/month. Your data stays either way.'
+                : freeFive
+                  ? 'You are on the free plan — free for up to 5 customers, for life, no card needed. Adding a 6th customer is when the $15/month plan starts.'
+                  : 'You have passed 5 customers. Ledgerline is $15/month from here — subscribe to reopen your workspace. Nothing was deleted.'),
             billingTrial?.active && billingTrial.endsAt
               ? h('p', { class: 'muted small' }, `Trial ends ${new Date(billingTrial.endsAt).toLocaleDateString()}.`)
               : null,
@@ -161,7 +164,7 @@ export function settingsView(): HTMLElement {
                   ),
             ),
             h('p', { class: 'fine' }, freePeriod
-              ? 'No card needed until January 31, 2027. Subscribing early starts $15/month right away. Billing runs through Stripe.'
+              ? 'No card needed until February 28, 2027 — and none ever if you stay at 5 customers or fewer. Subscribing early starts $15/month right away. Billing runs through Stripe.'
               : '$15/month for life while your account stays active, paid monthly. Billing runs through Stripe; renewal dates and invoices live in the Stripe billing portal.'),
           )
         : null,

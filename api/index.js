@@ -174,33 +174,29 @@ const ENTITLEMENTS = plan => ({
 async function tenantEntitlements(tenantId) {
   const v = await getSetting(`t:${tenantId}:billing`);
   const billing = v ? JSON.parse(v) : (isDemoTenant(tenantId) ? { plan: "best" } : { plan: "free" });
-  return ENTITLEMENTS(isDemoTenant(tenantId) || hasWorkspaceAccess(billing) ? billing.plan : "free");
+  if (isDemoTenant(tenantId)) return ENTITLEMENTS("best");
+  return ENTITLEMENTS((await workspaceAccess(tenantId, billing)) ? "best" : "free");
 }
 
-/* ---------------- billing: pay monthly, up front (Leon, 2026-12-12) ----------------
-   $15/month, paid immediately at signup, locked for life while active.
-   No free tier, no trial. A workspace is gated until its subscription is
-   active. Comped workspaces (billing status active, e.g. Chimney King) and
-   the demo tenant are unaffected.
-
-   FREE PERIOD (Leon, 2026-12-25): everything free, no card, through
-   January 31, 2027 inclusive (America/New_York). New signups before the
-   end instant below get billing status "free_until_2027-01-31" with plan
-   "best" and open immediately — no Stripe Checkout. When the instant
-   passes, the date check flips by itself: new signups return to $15
-   card-at-signup, and free-period workspaces hit the same paywall as any
-   unpaid workspace (data intact, subscribe/export still allowed) until
-   they subscribe. Paid/comped workspaces are never touched. Stripe
-   Connect onboarding (crews getting paid by their customers) is separate
-   and unaffected. */
+/* ---------------- billing (Leon, 2026-12-25) ----------------
+   Full free period: everything open, no card, through February 28, 2027
+   inclusive (America/New_York); the gate flips March 1, 2027 00:00 ET.
+   FREE FOR LIFE up to 5 customers: a workspace with 5 or fewer customers
+   stays open free forever, no card — before, during and after the free
+   period. Adding a 6th customer after the free period prompts the
+   $15/month subscription; nothing is deleted and existing data stays
+   readable/exportable. Paid/comped workspaces (status active, e.g.
+   Chimney King) and the demo tenant are unaffected. Stripe Connect
+   (crews getting paid by their customers) is separate and untouched.
+   Legacy note: FREE_LIMITS once read 10 customers / 5 docs a month, but
+   freeLimitError never enforced those counts — it was a blanket paywall.
+   The enforced limit is now FREE_CUSTOMER_LIMIT below. */
 const BILLING_ENABLED = true;
-const FREE_UNTIL_MS = Date.parse("2027-02-01T00:00:00-05:00"); // Feb 1, 2027 00:00 America/New_York
+const FREE_UNTIL_MS = Date.parse("2027-03-01T00:00:00-05:00"); // Mar 1, 2027 00:00 America/New_York
 const freePeriodActive = () => Date.now() < FREE_UNTIL_MS;
 const TRIAL_DAYS = 0;
-const FREE_LIMITS = {
-  customers: Number(process.env.FREE_CUSTOMERS || 10),
-  docsPerMonth: Number(process.env.FREE_DOCS_MONTH || 5),
-};
+const FREE_CUSTOMER_LIMIT = 5;
+const FREE_LIMITS = { customers: FREE_CUSTOMER_LIMIT };
 async function tenantBilling(tenantId) {
   const v = await getSetting(`t:${tenantId}:billing`);
   return v ? JSON.parse(v) : (isDemoTenant(tenantId) ? { status: "active", plan: "best" } : { status: "free", plan: "free" });
@@ -211,15 +207,27 @@ async function tenantTrial(tenantId) {
 }
 const trialActive = tr => !!(tr && tr.endsAt && Date.now() < Number(tr.endsAt));
 const isPaidPlan = b => !!(b && ["good", "better", "best"].includes(b.plan) && b.status === "active");
-const isFreePeriodPlan = b => !!(b && b.status === "free_until_2027-01-31" && Date.now() < Number(b.freeUntil || FREE_UNTIL_MS));
+const isFreePeriodPlan = b => !!(b && String(b.status || "").startsWith("free_until_") && Date.now() < Math.max(Number(b.freeUntil || 0), FREE_UNTIL_MS));
 const hasWorkspaceAccess = b => isPaidPlan(b) || isFreePeriodPlan(b);
+async function customerCount(tenantId) { return (await listRecords("customer", tenantId)).length; }
+/* Open if paid/comped, inside the full-free period, or at/under the
+   free-for-life customer limit. knownCount avoids a recount in state. */
+async function workspaceAccess(tenantId, billing, knownCount) {
+  const b = billing || await tenantBilling(tenantId);
+  if (hasWorkspaceAccess(b)) return true;
+  const n = knownCount != null ? knownCount : await customerCount(tenantId);
+  return n <= FREE_CUSTOMER_LIMIT;
+}
 const thisMonthStart = () => { const d = new Date(); return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1); };
 
 /* Returns a message when the workspace has outgrown the free plan, else null. */
 async function freeLimitError(tenantId, kind, isNew) {
   if (isDemoTenant(tenantId)) return null;
   if (hasWorkspaceAccess(await tenantBilling(tenantId))) return null;
-  return "Payment required: Ledgerline is $15/month. Subscribe to open your workspace.";
+  if (kind === "customer" && isNew && (await customerCount(tenantId)) >= FREE_CUSTOMER_LIMIT) {
+    return "Ledgerline is free for up to 5 customers, for life. A 6th customer needs the $15/month plan — subscribe in Settings and keep going. Nothing you made is deleted.";
+  }
+  return null;
 }
 
 /* Proofline/Reviewline are included with paid plans. Mirrors freeLimitError:
@@ -227,8 +235,8 @@ async function freeLimitError(tenantId, kind, isNew) {
    an active trial pass; free-after-trial is locked. Returns a message or null. */
 async function paidFeatureError(tenantId, label) {
   if (isDemoTenant(tenantId)) return null;
-  if (hasWorkspaceAccess(await tenantBilling(tenantId))) return null;
-  return `${label} needs an active subscription. Ledgerline is $15/month — subscribe to open your workspace.`;
+  if (await workspaceAccess(tenantId)) return null;
+  return `${label} needs the $15/month plan once you pass 5 customers. Subscribe in Settings — nothing you made is deleted.`;
 }
 
 /* Send one Reviewline request email and log it as a reviewRequest record.
@@ -296,14 +304,14 @@ async function sendTrialEmails() {
     const left = Number(tr.endsAt) - now;
     if (!tr.reminded3 && left > 0 && left <= 3 * 86400000) {
       const mail = brandedEmail({ businessName: biz.name, heading: "Your Ledgerline trial ends in a few days",
-        paragraphs: [`Your trial ends in ${Math.max(1, Math.ceil(left / 86400000))} day(s). Everything stays where it is — after the trial this workspace keeps its data and moves to the free plan (${FREE_LIMITS.customers} customers, ${FREE_LIMITS.docsPerMonth} documents a month).`],
+        paragraphs: [`Your trial ends in ${Math.max(1, Math.ceil(left / 86400000))} day(s). Everything stays where it is — after the trial this workspace keeps its data and moves to the free plan (free for up to ${FREE_LIMITS.customers} customers, for life).`],
         ctaLabel: "Open Ledgerline", ctaUrl: "https://app.leonlink.net/settings" });
       if (await sendEmail(to, "Your Ledgerline trial ends in a few days", mail.html, { text: mail.text })) {
         tr.reminded3 = now; await setSetting(`t:${tid}:trial`, JSON.stringify(tr)); sent++;
       }
     } else if (!tr.remindedEnd && left <= 0) {
       const mail = brandedEmail({ businessName: biz.name, heading: "Your Ledgerline trial has ended",
-        paragraphs: [`Your trial has ended and this workspace is on the free plan: up to ${FREE_LIMITS.customers} customers and ${FREE_LIMITS.docsPerMonth} documents a month. Nothing you made has been deleted.`],
+        paragraphs: [`Your trial has ended and this workspace is on the free plan: free for up to ${FREE_LIMITS.customers} customers, for life. Nothing you made has been deleted.`],
         ctaLabel: "Open Ledgerline", ctaUrl: "https://app.leonlink.net/settings" });
       if (await sendEmail(to, "Your Ledgerline trial has ended", mail.html, { text: mail.text })) {
         tr.remindedEnd = now; await setSetting(`t:${tid}:trial`, JSON.stringify(tr)); sent++;
@@ -719,8 +727,8 @@ module.exports = async (req, res) => {
         await setSetting(`t:${tid}:business`, JSON.stringify({ name: businessName, email, phone: "", address: "", signupSrc: signupSrc || "direct", signupAt: Date.now() }));
         const freeSignup = freePeriodActive();
         await setSetting(`t:${tid}:billing`, JSON.stringify(freeSignup
-          ? { status: "free_until_2027-01-31", plan: "best", freeUntil: FREE_UNTIL_MS, freePeriod: true }
-          : { status: "unpaid", plan: "free" }));
+          ? { status: "free_until_2027-02-28", plan: "best", freeUntil: FREE_UNTIL_MS, freePeriod: true }
+          : { status: "free_5_customers", plan: "free", freeCustomerLimit: FREE_CUSTOMER_LIMIT }));
         await setSetting(`t:${tid}:users`, "[]");
         await setSetting(`t:${tid}:docstyle`, JSON.stringify({ template: "classic", accent: "" }));
         await setSetting(`t:${tid}:reminders`, JSON.stringify({ email24h: true, email2h: false }));
@@ -731,7 +739,7 @@ module.exports = async (req, res) => {
         const secret = await tenantSecret(tid);
         const sig = sign(tid, ts, "owner", secret);
         const cookie = `ll=${encodeURIComponent(`${ts}.${tid}.o.owner.${sig}`)}; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=2592000`;
-        return json(res, 200, { ok: true, tenantId: tid, freePeriod: freeSignup, freeUntil: freeSignup ? FREE_UNTIL_MS : null }, { "Set-Cookie": cookie });
+        return json(res, 200, { ok: true, tenantId: tid, freePeriod: true, fullFreePeriod: freeSignup, freeUntil: FREE_UNTIL_MS, freeCustomerLimit: FREE_CUSTOMER_LIMIT }, { "Set-Cookie": cookie });
       }
 
       case "request-reset": {
@@ -1088,8 +1096,8 @@ module.exports = async (req, res) => {
            password change and data export are allowed. Demo + comped
            (status active) workspaces pass. */
         if (!isDemoTenant(tenantId) && !["state", "subscribe", "billing-portal", "change-password", "export"].includes(a)) {
-          if (!hasWorkspaceAccess(await tenantBilling(tenantId))) {
-            return err(res, 402, "Payment required: Ledgerline is $15/month. Subscribe to open your workspace.");
+          if (!(await workspaceAccess(tenantId))) {
+            return err(res, 402, "You've passed 5 customers — Ledgerline is free up to 5, for life. Subscribe for $15/month to reopen your workspace. Nothing was deleted; your data stays readable and exportable.");
           }
         }
         if (a === "del" && !isAdmin) return err(res, 403, "Your role can't delete records.");
@@ -1103,10 +1111,11 @@ module.exports = async (req, res) => {
             ]);
             const business = businessV ? JSON.parse(businessV) : {};
             const billing = billingV ? JSON.parse(billingV) : (isDemoTenant(tenantId) ? { status: "active", plan: "best" } : { status: "free", plan: "free" });
-            billing.entitlements = ENTITLEMENTS(isDemoTenant(tenantId) || hasWorkspaceAccess(billing) ? billing.plan : "free");
+            billing.entitlements = ENTITLEMENTS("free"); // set for real below, once customers are counted
             billing.billingEnabled = BILLING_ENABLED;
             billing.freePeriodActive = freePeriodActive();
-            billing.freeUntil = billing.freeUntil || (billing.status === "free_until_2027-01-31" ? FREE_UNTIL_MS : null);
+            billing.freeUntil = Math.max(Number(billing.freeUntil || 0), FREE_UNTIL_MS);
+            billing.freeCustomerLimit = FREE_CUSTOMER_LIMIT;
             const trial = await tenantTrial(tenantId);
             if (trial) billing.trial = { endsAt: trial.endsAt, active: trialActive(trial) };
             const [customers, jobs, estimates, invoices, requests, reports, templates, catalog, forms, submissions, roles, proofReports, reviewRequests] = await Promise.all([
@@ -1115,6 +1124,10 @@ module.exports = async (req, res) => {
               listRecords("catalog", tenantId), listRecords("form", tenantId), listRecords("submission", tenantId), listRecords("role", tenantId),
               listRecords("proofReport", tenantId), listRecords("reviewRequest", tenantId),
             ]);
+            billing.access = isDemoTenant(tenantId) || isPaidPlan(billing) ? "paid"
+              : isFreePeriodPlan(billing) ? "free-period"
+              : customers.length <= FREE_CUSTOMER_LIMIT ? "free-5-customers" : "locked";
+            billing.entitlements = ENTITLEMENTS(billing.access === "locked" ? "free" : "best");
             const fileRows = await sql("SELECT COALESCE(SUM((data->>'size')::bigint),0) AS used FROM records WHERE kind='file' AND data->>'tenantId'=$1", [tenantId]);
             const used = Number((fileRows[0] || {}).used || 0);
             return json(res, 200, {
@@ -1123,7 +1136,7 @@ module.exports = async (req, res) => {
               reminders: remindersV ? JSON.parse(remindersV) : {},
               reviews: reviewsV ? JSON.parse(reviewsV) : {},
               usage: { customers: customers.length, docsThisMonth: [...estimates, ...invoices].filter(r => Number((r.data || {}).createdAt || 0) >= thisMonthStart()).length },
-              limits: null,
+              limits: { customers: FREE_CUSTOMER_LIMIT },
               customers: customers.map(withId).sort((a, b) => String(a.name || "").localeCompare(String(b.name || ""))),
               jobs: jobs.map(withId).sort((a, b) => String(a.date || "").localeCompare(String(b.date || ""))),
               estimates: estimates.map(withId),
@@ -1170,6 +1183,8 @@ module.exports = async (req, res) => {
               if (tooMany) return err(res, 402, tooMany);
               let customerId = b.customerId ? String(b.customerId) : null;
               if (!customerId && b.customer && b.customer.name) {
+                const custLimit = await freeLimitError(tenantId, "customer", true);
+                if (custLimit) return err(res, 402, custLimit);
                 customerId = uid();
                 await putRecord("customer", customerId, {
                   tenantId, name: String(b.customer.name).trim(), phone: String(b.customer.phone || "").trim(),
@@ -1227,6 +1242,10 @@ module.exports = async (req, res) => {
                 j.checklist = Array.isArray(b.checklist) ? b.checklist.slice(0, 50).map(c => ({ label: clip(c && c.label, 200), done: !!(c && c.done) })) : [];
               }
               if (b.techId !== undefined) j.techId = b.techId ? String(b.techId) : null;
+              if (!j.customerId && b.customer && (b.customer.name || b.customer.phone || b.customer.email)) {
+                const custLimit = await freeLimitError(tenantId, "customer", true);
+                if (custLimit) return err(res, 402, custLimit);
+              }
               if (!j.customerId) j.customerId = await inlineCustomer(tenantId, b.customer, now);
               if (!j.customerId) return err(res, 400, "Pick a customer.");
               if (!j.status) j.status = "scheduled";
@@ -1269,6 +1288,10 @@ module.exports = async (req, res) => {
                 const last = inv.payments[inv.payments.length - 1];
                 if (last) { inv.paidAt = last.at || inv.paidAt; inv.paidMethod = last.method; }
               }
+              if (!inv.customerId && b.customer && (b.customer.name || b.customer.phone || b.customer.email)) {
+                const custLimit = await freeLimitError(tenantId, "customer", true);
+                if (custLimit) return err(res, 402, custLimit);
+              }
               if (!inv.customerId) inv.customerId = await inlineCustomer(tenantId, b.customer, now);
               if (!inv.customerId) return err(res, 400, "Pick a customer.");
               if (!inv.status) inv.status = "unpaid";
@@ -1297,7 +1320,13 @@ module.exports = async (req, res) => {
               if (customerId) {
                 const cust = await getRecord("customer", customerId);
                 if (!cust || cust.tenantId !== tenantId) return err(res, 404, "Customer not found.");
-              } else customerId = await inlineCustomer(tenantId, b.customer, now);
+              } else {
+                if (b.customer && (b.customer.name || b.customer.phone || b.customer.email)) {
+                  const custLimit = await freeLimitError(tenantId, "customer", true);
+                  if (custLimit) return err(res, 402, custLimit);
+                }
+                customerId = await inlineCustomer(tenantId, b.customer, now);
+              }
               if (!customerId) return err(res, 400, "Pick a customer.");
               let jobId = b.jobId !== undefined ? (b.jobId ? String(b.jobId) : "") : (rep.jobId || "");
               if (jobId) {

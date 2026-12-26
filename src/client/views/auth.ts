@@ -97,9 +97,9 @@ function loginView(): HTMLElement {
   )
 }
 
-// Free through January 31, 2027 (America/New_York), no card — Leon, 2026-12-25.
+// Everything free through February 28, 2027, then free up to 5 customers for life — Leon, 2026-12-25.
 // The server decides for real (signup response freePeriod); this only picks copy.
-const FREE_UNTIL_MS = Date.parse('2027-02-01T00:00:00-05:00')
+const FREE_UNTIL_MS = Date.parse('2027-03-01T00:00:00-05:00')
 const freePeriodCopy = (): boolean => Date.now() < FREE_UNTIL_MS
 
 function signupView(): HTMLElement {
@@ -135,11 +135,11 @@ function signupView(): HTMLElement {
           try {
             const signed = await apiSignup(b, e, p)
             if (signed.freePeriod) {
-              // Free until January 31 — no card, workspace opens now.
+              // Free — no card, workspace opens now.
               await goLiveAfterAuth(null)
               return
             }
-            // Pay per month, right now: straight to Stripe Checkout ($15/mo).
+            // Fallback only: server opens every signup free (full-free period, then free up to 5 customers).
             const sub = await apiSubscribe()
             if (sub.url) {
               location.href = sub.url
@@ -151,14 +151,14 @@ function signupView(): HTMLElement {
           }
         },
       },
-      freePeriodCopy() ? 'Create account — free until January 31' : 'Create account — pay $15/month',
+      freePeriodCopy() ? 'Create account — free until February 28' : 'Create account — free up to 5 customers',
     ),
   )
   return shell(
-    freePeriodCopy() ? 'Start Ledgerline — free until January 31' : 'Start Ledgerline — $15/month',
+    freePeriodCopy() ? 'Start Ledgerline — free until February 28' : 'Start Ledgerline — free up to 5 customers',
     freePeriodCopy()
-      ? 'Free until January 31 — no card needed. Whole crew, unlimited customers and documents, built for small crews. After January 31 it is $15/month to keep going.'
-      : 'One account, whole crew. $15/month for life, paid monthly starting today. Next step is secure Stripe checkout.',
+      ? 'Free until February 28, 2027 — no card needed. Whole crew, unlimited customers, built for small crews. After that it stays free for up to 5 customers, for life; past five, $15/month.'
+      : 'Free for up to 5 customers, for life — no card needed. Whole crew included. Past five customers, $15/month.',
     form,
     h('div', null, linkBtn('Already have an account? Sign in', '#/login'), ' ', linkBtn('Back to the site', '#/')),
   )

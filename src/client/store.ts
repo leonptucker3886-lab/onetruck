@@ -136,9 +136,18 @@ class Store {
     if (['good', 'better', 'best'].includes(plan) && status === 'active') {
       return { allowed: true, demo: false, trial: false }
     }
-    // Free period (Leon, 2026-12-25): free through Jan 31, 2027, no card.
-    // Server state carries the end instant; after it, the paywall returns.
-    if (status === 'free_until_2027-01-31' && Date.now() < Number(billing.freeUntil || Date.parse('2027-02-01T00:00:00-05:00'))) {
+    // Leon, 2026-12-25: everything free through Feb 28, 2027, no card;
+    // after that, free for life up to 5 customers. Server state names the
+    // access kind; the checks below mirror it if an older state is cached.
+    const access = String(billing.access ?? '')
+    if (['paid', 'free-period', 'free-5-customers'].includes(access)) {
+      return { allowed: true, demo: false, trial: false }
+    }
+    if (status.startsWith('free_until_') && Date.now() < Math.max(Number(billing.freeUntil || 0), Date.parse('2027-03-01T00:00:00-05:00'))) {
+      return { allowed: true, demo: false, trial: false }
+    }
+    const customers = Number(((this.meta?.usage ?? {}) as Record<string, unknown>).customers ?? 0)
+    if (access !== 'locked' && customers <= 5) {
       return { allowed: true, demo: false, trial: false }
     }
     return { allowed: false, demo: false, trial: false }
