@@ -45,6 +45,7 @@ export function settingsView(): HTMLElement {
   const tax = textInput(String(s.settings.taxPct), '', 'number')
   const terms = textInput(s.settings.invoiceTerms, 'Net 14 · 2% monthly after due')
   const netDays = textInput(String(s.settings.netDays), '', 'number')
+  const memberCodeInput = textInput('', 'Promo code from joining the group')
 
   const saveProfile = (): void => {
     store.update((st) => {
@@ -133,15 +134,15 @@ export function settingsView(): HTMLElement {
               'div',
               { class: 'panel-head' },
               h('h2', null, 'Billing'),
-              badge(billingStatus === 'active' ? '$15/month for life' : freePeriod ? 'Free until February 28' : freeFive ? 'Free — up to 5 customers' : 'Payment required', 'neutral'),
+              badge(billingStatus === 'active' ? 'Subscription active' : freePeriod ? 'Free until February 28' : freeFive ? 'Free — up to 5 customers' : 'Payment required', 'neutral'),
             ),
             h('p', { class: 'muted small' }, billingStatus === 'active'
-              ? 'Your subscription is active — $15/month for life.'
+              ? 'Your subscription is active at your locked rate.'
               : freePeriod
-                ? 'You are in the free period — no card on file, everything open until February 28, 2027. After that, Ledgerline stays free for up to 5 customers, for life. Past five customers it is $15/month. Your data stays either way.'
+                ? 'You are in the free period — no card on file, everything open until February 28, 2027. After that, Ledgerline stays free for up to 5 customers, for life. Past five customers it is $25/month — ask how to save $10 and join the group, members pay $15. Your data stays either way.'
                 : freeFive
-                  ? 'You are on the free plan — free for up to 5 customers, for life, no card needed. Adding a 6th customer is when the $15/month plan starts.'
-                  : 'You have passed 5 customers. Ledgerline is $15/month from here — subscribe to reopen your workspace. Nothing was deleted.'),
+                  ? 'You are on the free plan — free for up to 5 customers, for life, no card needed. Adding a 6th customer is when the $25/month plan starts ($15 for members).'
+                  : 'You have passed 5 customers. Ledgerline is $25/month from here ($15 for members) — subscribe to reopen your workspace. Nothing was deleted.'),
             billingTrial?.active && billingTrial.endsAt
               ? h('p', { class: 'muted small' }, `Trial ends ${new Date(billingTrial.endsAt).toLocaleDateString()}.`)
               : null,
@@ -160,12 +161,18 @@ export function settingsView(): HTMLElement {
                 : h(
                     'button',
                     { class: 'btn btn-primary', type: 'button', onclick: () => void openBillingUrl('subscribe', {}) },
-                    freePeriod ? 'Subscribe early — $15/month' : 'Subscribe — $15/month',
+                    freePeriod ? 'Subscribe early — $25/month' : 'Subscribe — $25/month',
+                  ),
+              billingStatus === 'active'
+                ? null
+                : h('div', { class: 'form-grid' },
+                    field('Member promo code', memberCodeInput, 'Ask how to save $10 and join the group — we send the promo when you ask.'),
+                    h('button', { class: 'btn', type: 'button', onclick: () => void openBillingUrl('subscribe', { memberCode: memberCodeInput.value.trim() }) }, 'Subscribe as member — $15/month'),
                   ),
             ),
             h('p', { class: 'fine' }, freePeriod
-              ? 'No card needed until February 28, 2027 — and none ever if you stay at 5 customers or fewer. Subscribing early starts $15/month right away. Billing runs through Stripe.'
-              : '$15/month for life while your account stays active, paid monthly. Billing runs through Stripe; renewal dates and invoices live in the Stripe billing portal.'),
+              ? 'No card needed until February 28, 2027 — and none ever if you stay at 5 customers or fewer. Subscribing early starts $25/month right away ($15 for members with promo). Billing runs through Stripe.'
+              : '$25/month while your account stays active, paid monthly. Ask how to save $10 and join the group — members pay $15 with the promo we send. Billing runs through Stripe.'),
           )
         : null,
 

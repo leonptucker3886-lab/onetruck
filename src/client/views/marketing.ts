@@ -1,7 +1,7 @@
 import { fill, h, icon, money, toast } from '../ui.ts'
 
 // Everything free through February 28, 2027, then free up to 5 customers for life — Leon, 2026-12-25.
-// Copy flips back to $15/month by itself when the date passes.
+// Copy flips to $25/month ($15 members) by itself when the date passes.
 const FREE_PERIOD = Date.now() < Date.parse('2027-03-01T00:00:00-05:00')
 
 interface DemoLine {
@@ -293,8 +293,8 @@ function compareSection(): HTMLElement {
         'div',
         { class: 'compare-card' },
         h('span', { class: 'eyebrow' }, FREE_PERIOD ? 'Free until February 28 — no card needed' : 'Free up to 5 customers — for life'),
-        h('div', { class: 'price-line' }, h('b', null, FREE_PERIOD ? 'Free' : '$15'), h('span', null, FREE_PERIOD ? 'until February 28, 2027' : 'up to 5 customers, for life')),
-        h('p', null, FREE_PERIOD ? 'Everything open, whole crew included, unlimited customers — free until February 28, 2027, no card needed. After that it stays free for up to 5 customers, for life; past five, $15/month.' : 'Free for up to 5 customers, for life — no card needed. Past five, $15 a month, flat, whole crew: owner, office, crew, all in. Unlimited customers.'),
+        h('div', { class: 'price-line' }, h('b', null, FREE_PERIOD ? 'Free' : '$25'), h('span', null, FREE_PERIOD ? 'until February 28, 2027' : 'up to 5 customers, for life')),
+        h('p', null, FREE_PERIOD ? 'Everything open, whole crew included, unlimited customers — free until February 28, 2027, no card needed. After that it stays free for up to 5 customers, for life; past five, $25/month — ask how to save $10 and join the group, members pay $15.' : 'Free for up to 5 customers, for life — no card needed. Past five, $25 a month ($15 for members), flat, whole crew: owner, office, crew, all in. Unlimited customers.'),
         h(
           'ul',
           { class: 'price-list' },

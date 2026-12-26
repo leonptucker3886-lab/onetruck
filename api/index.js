@@ -184,7 +184,7 @@ async function tenantEntitlements(tenantId) {
    FREE FOR LIFE up to 5 customers: a workspace with 5 or fewer customers
    stays open free forever, no card — before, during and after the free
    period. Adding a 6th customer after the free period prompts the
-   $15/month subscription; nothing is deleted and existing data stays
+   $25/month subscription ($15 for Brotherhood members with promo); nothing is deleted and existing data stays
    readable/exportable. Paid/comped workspaces (status active, e.g.
    Chimney King) and the demo tenant are unaffected. Stripe Connect
    (crews getting paid by their customers) is separate and untouched.
@@ -225,7 +225,7 @@ async function freeLimitError(tenantId, kind, isNew) {
   if (isDemoTenant(tenantId)) return null;
   if (hasWorkspaceAccess(await tenantBilling(tenantId))) return null;
   if (kind === "customer" && isNew && (await customerCount(tenantId)) >= FREE_CUSTOMER_LIMIT) {
-    return "Ledgerline is free for up to 5 customers, for life. A 6th customer needs the $15/month plan — subscribe in Settings and keep going. Nothing you made is deleted.";
+    return "Ledgerline is free for up to 5 customers, for life. A 6th customer needs the $25/month plan ($15 for members — ask how to save $10 and join the group) — subscribe in Settings and keep going. Nothing you made is deleted.";
   }
   return null;
 }
@@ -236,7 +236,7 @@ async function freeLimitError(tenantId, kind, isNew) {
 async function paidFeatureError(tenantId, label) {
   if (isDemoTenant(tenantId)) return null;
   if (await workspaceAccess(tenantId)) return null;
-  return `${label} needs the $15/month plan once you pass 5 customers. Subscribe in Settings — nothing you made is deleted.`;
+  return `${label} needs the $25/month plan ($15 for members) once you pass 5 customers. Subscribe in Settings — nothing you made is deleted.`;
 }
 
 /* Send one Reviewline request email and log it as a reviewRequest record.
@@ -844,7 +844,7 @@ module.exports = async (req, res) => {
               ...prev, status: "active", plan: "best", period: "month",
               stripeCustomerId: obj.customer || prev.stripeCustomerId || "",
               subscriptionId: obj.subscription || prev.subscriptionId || "",
-              startedAt: prev.startedAt || Date.now(), founders: true, foundersRateCents: 1500,
+              startedAt: prev.startedAt || Date.now(), rateCents: Number(obj.metadata && obj.metadata.rateCents) || prev.rateCents || 1500, member: !!(obj.metadata && obj.metadata.member === "1") || !!prev.member,
             }));
           } else if (["customer.subscription.updated", "customer.subscription.deleted"].includes(event.type) && obj.id) {
             for (const tid of await tenants()) {
@@ -1091,13 +1091,13 @@ module.exports = async (req, res) => {
         const isAdmin = isOwner || role === "admin";
         const OWNER_ONLY = ["savesettings", "team-add", "team-remove", "subscribe", "billing-portal", "change-password", "export", "connect-start", "connect-refresh", "connect-dashboard", "connect-disconnect"];
         if (OWNER_ONLY.includes(a) && !isOwner) return err(res, 403, "Only the owner can do that.");
-        /* Paid-workspace gate: until the $15/month subscription is active,
+        /* Paid-workspace gate: until the subscription is active,
            only state (so the paywall can render), subscribe, billing portal,
            password change and data export are allowed. Demo + comped
            (status active) workspaces pass. */
         if (!isDemoTenant(tenantId) && !["state", "subscribe", "billing-portal", "change-password", "export"].includes(a)) {
           if (!(await workspaceAccess(tenantId))) {
-            return err(res, 402, "You've passed 5 customers — Ledgerline is free up to 5, for life. Subscribe for $15/month to reopen your workspace. Nothing was deleted; your data stays readable and exportable.");
+            return err(res, 402, "You've passed 5 customers — Ledgerline is free up to 5, for life. Subscribe for $25/month ($15 for members with promo) to reopen your workspace. Nothing was deleted; your data stays readable and exportable.");
           }
         }
         if (a === "del" && !isAdmin) return err(res, 403, "Your role can't delete records.");
@@ -1832,12 +1832,20 @@ module.exports = async (req, res) => {
             if (isDemoTenant(tenantId)) return err(res, 400, "Billing is disabled in the demo — every plan is already unlocked.");
             const sk = process.env.STRIPE_SECRET_KEY;
             if (!sk) return err(res, 500, "Billing is not connected yet.");
-            /* Leon, 2026-12-12: pay per month, right now. $15/month,
-               charged immediately, locked for life while active. Priced
-               inline so the amount can't drift from what the app says and
-               no stale annual Stripe price can be picked up. */
+            /* Leon, 2026-12-25: $25/month standard, $15 for Brotherhood
+               members. "Ask how to save $10 and join the group" — the
+               promo is issued on ask/join, never posted publicly. Two
+               rails: (1) Stripe promotion codes enabled on Checkout
+               (coupon $10 off monthly, created in Stripe dashboard);
+               (2) optional app-side member code via env
+               LEDGERLINE_MEMBER_CODE, entered in Settings, checked
+               server-side here. Priced inline so amounts can't drift. */
             const period = "month";
-            const cents = 1500;
+            const memberCode = String(body.memberCode || "").trim();
+            const envCode = String(process.env.LEDGERLINE_MEMBER_CODE || "");
+            const isMember = !!(memberCode && envCode && memberCode === envCode);
+            if (memberCode && !isMember) return err(res, 400, "That member code didn't match. Ask how to save $10 and join the group: info@leonlink.net");
+            const cents = isMember ? 1500 : 2500;
             const origin = baseUrl(req);
             const biz = await tenantBusiness(tenantId);
             const line = {
@@ -1845,10 +1853,11 @@ module.exports = async (req, res) => {
               "line_items[0][price_data][unit_amount]": String(cents),
               "line_items[0][price_data][recurring][interval]": period,
               "line_items[0][price_data][product_data][name]": "Ledgerline",
-              "line_items[0][price_data][product_data][description]": "$15/month for life while your account stays active. Whole crew, unlimited customers and documents.",
+              "line_items[0][price_data][product_data][description]": isMember ? "$15/month member rate while your account stays active. Whole crew, unlimited customers and documents." : "$25/month while your account stays active. Whole crew, unlimited customers and documents. Members pay $15 — ask how to save $10 and join the group.",
             };
             const form = new URLSearchParams({
               mode: "subscription",
+              allow_promotion_codes: "true",
               "line_items[0][quantity]": "1",
               ...line,
               success_url: `${origin}/?session_id={CHECKOUT_SESSION_ID}&sub=ok`,
@@ -1856,8 +1865,8 @@ module.exports = async (req, res) => {
               "metadata[tenantId]": tenantId,
               "metadata[plan]": "best",
               "metadata[period]": period,
-              "metadata[founders]": "1",
-              "metadata[foundersRateCents]": String(cents),
+              "metadata[member]": isMember ? "1" : "0",
+              "metadata[rateCents]": String(cents),
               "subscription_data[metadata][tenantId]": tenantId,
               ...(biz.email ? { customer_email: String(biz.email) } : {}),
               client_reference_id: tenantId,

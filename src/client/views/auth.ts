@@ -157,8 +157,8 @@ function signupView(): HTMLElement {
   return shell(
     freePeriodCopy() ? 'Start Ledgerline — free until February 28' : 'Start Ledgerline — free up to 5 customers',
     freePeriodCopy()
-      ? 'Free until February 28, 2027 — no card needed. Whole crew, unlimited customers, built for small crews. After that it stays free for up to 5 customers, for life; past five, $15/month.'
-      : 'Free for up to 5 customers, for life — no card needed. Whole crew included. Past five customers, $15/month.',
+      ? 'Free until February 28, 2027 — no card needed. Whole crew, unlimited customers, built for small crews. After that it stays free for up to 5 customers, for life; past five, $25/month — ask how to save $10 and join the group, members pay $15.'
+      : 'Free for up to 5 customers, for life — no card needed. Whole crew included. Past five customers, $25/month ($15 for members).',
     form,
     h('div', null, linkBtn('Already have an account? Sign in', '#/login'), ' ', linkBtn('Back to the site', '#/')),
   )

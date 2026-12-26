@@ -120,11 +120,11 @@ async function render(force = false): Promise<void> {
     wrap.style.cssText = 'min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px;background:var(--bg,#f4f1e9)'
     const freeEnded = String(((store.meta?.billing ?? {}) as Record<string, unknown>).status ?? '').startsWith('free_until_')
     wrap.innerHTML = '<div class="card" style="width:100%;max-width:440px;padding:28px;text-align:center">'
-      + '<h1 style="font-size:24px;margin:0 0 8px">' + (freeEnded ? 'You have outgrown the free five' : 'Ledgerline is $15/month') + '</h1>'
+      + '<h1 style="font-size:24px;margin:0 0 8px">' + (freeEnded ? 'You have outgrown the free five' : 'Ledgerline is $25/month') + '</h1>'
       + '<p style="color:var(--muted,#6d7276);font-size:14px;line-height:1.55">' + (freeEnded
-        ? 'Ledgerline is free for up to 5 customers, for life — and everything was free through February 28. You are past five now. Everything you built is still here, nothing was deleted, and your data stays exportable. Subscribe for $15/month to reopen your workspace, whole crew included, unlimited customers.'
-        : 'Free for up to 5 customers, for life. Past five it is $15/month, whole crew included, unlimited customers. Your workspace opens as soon as payment lands.') + '</p>'
-      + '<button id="ll-pay-now" class="btn btn-primary" style="width:100%;justify-content:center;margin-top:14px">Pay $15/month — open my workspace</button>'
+        ? 'Ledgerline is free for up to 5 customers, for life — and everything was free through February 28. You are past five now. Everything you built is still here, nothing was deleted, and your data stays exportable. Subscribe for $25/month to reopen your workspace — ask how to save $10 and join the group, members pay $15, whole crew included, unlimited customers.'
+        : 'Free for up to 5 customers, for life. Past five it is $25/month ($15 for members), whole crew included, unlimited customers. Your workspace opens as soon as payment lands.') + '</p>'
+      + '<button id="ll-pay-now" class="btn btn-primary" style="width:100%;justify-content:center;margin-top:14px">Pay $25/month — open my workspace</button>'
       + '<p style="font-size:12.5px;color:var(--muted,#6d7276);margin-top:12px">Secure checkout by Stripe. Cancel anytime from Settings.</p>'
       + '<p style="margin-top:10px"><a href="#/demo">Look around the demo instead</a> · <a href="#/login">Sign in</a></p></div>'
     root!.replaceChildren(wrap)
